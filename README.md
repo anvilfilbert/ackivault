@@ -1,7 +1,7 @@
 # AckiVault
 
 [![Local AVM verification](https://github.com/anvilfilbert/ackivault/actions/workflows/stand-e2e.yml/badge.svg?branch=main)](https://github.com/anvilfilbert/ackivault/actions/workflows/stand-e2e.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![License: MIT-0](https://img.shields.io/badge/License-MIT--0-blue.svg)](LICENSE)
 
 **How much can an agent spend before the vault says no?**
 
@@ -55,4 +55,6 @@ A rejected call can still cost execution fees. The spending cap covers amounts a
 
 ## License and security
 
-[MIT](LICENSE). Report vulnerabilities through [private security reporting](SECURITY.md); use GitHub issues for non-sensitive bugs and reproducibility questions.
+AckiVault’s code and documentation are open source under [MIT No Attribution (MIT-0)](LICENSE). You can use, modify, redistribute and sell them, including in closed-source products. You don’t have to credit AckiVault or include its license notice. The AVM SDK and third-party dependencies keep their own licenses.
+
+Report vulnerabilities through [private security reporting](SECURITY.md). Use GitHub issues for non-sensitive bugs and reproducibility questions.
