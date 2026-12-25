@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { addressSchema, decimalSchema, hashSchema } from "./receipts.js";
+import { addressSchema, decimalSchema, hashSchema } from "./values.js";
 
 const recipientSchema = z.object({ address: addressSchema, methodId: decimalSchema, reserve: decimalSchema });
 const vaultSchema = z.object({

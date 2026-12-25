@@ -23,7 +23,7 @@ export function recalled(runId: string): Pending | null {
 export function recordedOutcome(position: Position, view: Snapshot, pending: Pending): string {
   if (position.runId !== pending.runId || view.failure !== null ||
       position.revision !== pending.revision + 1 || position.lastRequestId !== pending.requestId) {
-    throw new Error("No completed result matches this request. Check the retained receipts.");
+    throw new Error("We couldn’t match this request to a receipt. Check the saved receipts before continuing.");
   }
   const { action } = pending;
   const method = action.action === "fund" ? "stand.forward_deposit" : action.action === "create" ? "ackivault.inspect" : `ackivault.${action.action}`;
@@ -36,6 +36,6 @@ export function recordedOutcome(position: Position, view: Snapshot, pending: Pen
 
 export function reconcile(position: Position, view: Snapshot, pending: Pending): string {
   // A delayed submission can only compete for the same revision. Never resend it.
-  if (position.revision === pending.revision) return "Action not admitted in this recorded view. Nothing was resent.";
+  if (position.revision === pending.revision) return "Action not admitted as of this refresh. Nothing was resent.";
   return `${recordedOutcome(position, view, pending)}. Nothing was resent.`;
 }

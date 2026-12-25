@@ -79,7 +79,7 @@ async function execute(action: Action): Promise<void> {
   } catch (error) {
     if (error instanceof StaleRequest && error.requestId === submitted.requestId) {
       sessionStorage.removeItem(submitted.runId);
-      text("action-result", "Stale view. Action not admitted. Refresh the recorded view.");
+      text("action-result", "This view is out of date. Action not admitted. Use Refresh cached view to continue.");
       return;
     }
     text("action-result", uncertain);

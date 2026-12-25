@@ -43,7 +43,7 @@ test("uncertain_payment_is_not_resent", async (): Promise<void> => {
 });
 test("a stale tab cannot claim an identical payment by another tab", async (): Promise<void> => {
   await fund();
-  const other = await page.context().newPage();
+  const other = await browser.newPage();
   await other.goto(fixture.origin);
   await expect(other.getByTestId("pay")).toBeEnabled();
   await page.getByTestId("pay").click();

@@ -35,7 +35,7 @@ function display(view: HostedSnapshot): void {
   element("hosted-session", HTMLElement).hidden = false;
   text("hosted-run", view.runId);
   text("source-label", "Private hosted AVM laboratory · test funds only");
-  text("source-detail", "Authenticated local stand. No connected wallet, DEX.DO trade or inference API.");
+  text("source-detail", "This test uses local funds. No wallet or DEX.DO account is connected.");
   text("hosted-state", changedRun ? "Server restarted — reload to begin a fresh test session." : view.state === "ready" ? "Current test session" : `Session ${view.state}`);
   if (locked || requesting || pending !== null || changedRun || view.state !== "ready") disableActions();
 }
@@ -84,7 +84,7 @@ async function execute(action: Action): Promise<void> {
     if (error.fault?.code === "STALE_REVISION" && error.fault.rejectedRequestId === submitted.requestId) {
       sessionStorage.removeItem(submitted.runId);
       pending = null;
-      text("hosted-outcome", "Stale view. Action not admitted. Refresh the recorded view.");
+      text("hosted-outcome", "This view is out of date. Action not admitted. Use Refresh cached view to continue.");
       return;
     }
     // An auth denial can describe an invisible transport retry after the original request executed.

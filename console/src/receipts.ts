@@ -2,9 +2,9 @@ import { z } from "zod";
 import { depositAccepted, depositReceived, grantRevoked, matchesEvent, paymentDispatched, withdrawalDispatched, type IndexedEvent } from "./indexed-events.js";
 import { decodeOutput } from "./acmo.js";
 
-export const decimalSchema = z.string().regex(/^(0|[1-9][0-9]*)$/);
-export const hashSchema = z.string().regex(/^[0-9a-f]{64}$/);
-export const addressSchema = z.string().regex(/^[0-9a-f]{64}:[0-9a-f]{64}$/);
+import { addressSchema, decimalSchema, hashSchema } from "./values.js";
+export { addressSchema, decimalSchema, hashSchema } from "./values.js";
+
 const hexSchema = z.string().regex(/^(?:[0-9a-f]{2})*$/);
 export const receiptSchema = z.object({
   charged_shells: decimalSchema,
