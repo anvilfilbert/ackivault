@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { addressSchema, decimalSchema, hashSchema } from "./receipts.js";
+import { addressSchema, decimalSchema, hashSchema } from "./values.js";
 
 const recipientSchema = z.object({ address: addressSchema, methodId: decimalSchema, reserve: decimalSchema });
 const vaultSchema = z.object({
@@ -24,6 +24,11 @@ export const actionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("withdraw"), amount: decimalSchema }).strict(),
 ]);
 export type Action = z.infer<typeof actionSchema>;
+export const submissionSchema = z.object({
+  runId: z.string().regex(/^[a-zA-Z0-9-]{1,80}$/), revision: z.number().int().nonnegative(),
+  requestId: z.uuid(), action: actionSchema,
+}).strict();
+export type Submission = z.infer<typeof submissionSchema>;
 export const snapshotSchema = z.object({
   source: z.object({ kind: z.enum(["live", "evidence"]), commit: z.string().regex(/^[0-9a-f]{40}$/).nullable(), runUrl: z.string().url().nullable() }),
   vault: vaultSchema.nullable(),

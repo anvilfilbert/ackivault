@@ -20,7 +20,7 @@ export function render(snapshot: Snapshot): void {
   text("controls-note", evidence ? "Controls are unavailable in evidence mode. Run the native stand console to exercise a fresh grant." : "All actions run against this local test stand. Revocation is permanent for this grant.");
   const vault = snapshot.vault;
   text("balance", snapshot.balance === null ? "Not captured" : units(snapshot.balance.shells));
-  text("balance-detail", snapshot.balance === null ? "No runtime balance sample in these receipts. Not inferred from transfers." : `Sampled at ${time(snapshot.balance.time)}. Protocol fees may apply afterwards.`);
+  text("balance-detail", snapshot.balance === null ? "These receipts don’t include a balance sample." : `Sampled at ${time(snapshot.balance.time)}. Protocol fees may apply afterwards.`);
   text("spent", vault === null ? "—" : units(vault.spent)); text("cap", vault === null ? "—" : units(vault.cap));
   text("remaining", vault === null ? "—" : units(vault.remaining)); text("expiry", vault === null ? "—" : time(vault.expiresAt));
   text("vault-address", vault?.address ?? "Not created"); text("owner-key", vault?.owner ?? "—"); text("agent-key", vault?.agent ?? "—");

@@ -9,6 +9,14 @@ pub type AgentId = [u8; AGENT_BYTES];
 pub const AGENT_BYTES: usize = 32;
 pub const STATE_VERSION: u8 = 1;
 
+pub fn decode_agent(bytes: &[u8]) -> Option<AgentId> {
+    bytes.try_into().ok()
+}
+
+pub fn encode_agent(agent: AgentId) -> [u8; AGENT_BYTES] {
+    agent
+}
+
 pub fn valid_agent(agent: &AgentId, owner: &[u8; 32]) -> bool {
     *agent != [0; 32] && agent != owner
 }

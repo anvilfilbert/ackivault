@@ -4,7 +4,8 @@ type Part = { bytes: Buffer; next: Cursor };
 type NumberPart = { value: number; next: Cursor };
 export type Field = { name: string; kind: number; bytes: Buffer };
 export type Event = { name: string; eventClass: bigint; fields: Field[] };
-export type Output = { statusCode: number; state: string | null; outboundCount: number; events: Event[] };
+export type Transfer = { destination: string; amount: bigint; reserve: bigint; method: bigint };
+export type Output = { transfer: Transfer | null; statusCode: number; state: string | null; outboundCount: number; events: Event[] };
 
 export class FrameError extends Error {
   constructor(message: string) { super(message); this.name = "FrameError"; }
@@ -50,7 +51,7 @@ function fields(data: Buffer): Field[] {
   return decoded;
 }
 
-function outbound(cursor: Cursor): Cursor {
+function outbound(cursor: Cursor): { next: Cursor; transfer: Transfer } {
   const index = u32(cursor);
   const destination = take(index.next, 64);
   const main = take(destination.next, 16);
@@ -67,7 +68,9 @@ function outbound(cursor: Cursor): Cursor {
       amount.bytes.every((byte: number): boolean => byte === 0) || method.bytes.readBigUInt64LE(0) === 0n) {
     throw new FrameError("ACMO outbound intent violates this console's SHELL transfer shape");
   }
-  return body.next;
+  const u128 = (value: Buffer): bigint => value.readBigUInt64LE(0) + (value.readBigUInt64LE(8) << 64n);
+  return { next: body.next, transfer: { destination: destination.bytes.toString("hex"), amount: u128(amount.bytes),
+    reserve: u128(reserve.bytes), method: method.bytes.readBigUInt64LE(0) } };
 }
 
 export function decodeOutput(data: Buffer): Output {
@@ -89,7 +92,8 @@ export function decodeOutput(data: Buffer): Output {
   if (resultLength.value !== 0) throw new FrameError("These contracts do not return callback bodies");
   const outbounds = u32(cursor); cursor = outbounds.next;
   if (outbounds.value > 1 || (!success && outbounds.value !== 0)) throw new FrameError("ACMO outbound count is invalid");
-  if (outbounds.value === 1) cursor = outbound(cursor);
+  const intent = outbounds.value === 1 ? outbound(cursor) : null;
+  if (intent !== null) cursor = intent.next;
   const callbacks = u32(cursor); cursor = callbacks.next;
   if (callbacks.value !== 0) throw new FrameError("These contracts do not emit callback intents");
   const eventCount = u32(cursor); cursor = eventCount.next;
@@ -107,5 +111,5 @@ export function decodeOutput(data: Buffer): Output {
     events.push({ name: eventName.value, eventClass: eventClass.bytes.readBigUInt64LE(0), fields: fields(fieldBytes.bytes) });
   }
   finish(cursor);
-  return { statusCode: status.value, state, outboundCount: outbounds.value, events };
+  return { statusCode: status.value, state, transfer: intent === null ? null : intent.transfer, outboundCount: outbounds.value, events };
 }

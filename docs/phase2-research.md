@@ -1,17 +1,16 @@
-# Phase 2: one API service — untested research
+# Phase 2 research · open and untested
 
-**Status: paused research, not implemented or tested end to end.** This note
-preserves a bounded source review dated 16 October 2026. It is not a supported
-integration, security audit, deployment guide or commitment to launch a service.
-No customer keys, live purchases or network transactions were used for this
-review. Source observations do not establish what any live deployment runs.
+Phase 1 ends with the local vault. No integration, customer credentials, live purchases or network transactions were used to test Phase 2.
 
-Phase 1 is the separate local AVM learning example: bounded spending, revocation,
-owner recovery and receipt verification. Its tests do not validate this Phase 2
-concept or DEX.DO integration. The project is paused after the Phase 1 milestone;
-future work requires a new decision to resume.
+## What a buyer can try without a relay
 
-## Proposed experience and boundaries
+The [DEX.DO buyer guide](https://markets.dex.do/buyer-integration.md) describes one inference endpoint for Responses and Chat Completions. An IDE can choose a model the buyer already has access to. This documented path lists no requirement to deploy an AckiVault contract or obtain a new DApp ID. The gateway can send a refused request to another seller, so choosing a model does not guarantee a specific seller.
+
+The [inference key guide](https://docs.ackinacki.com/markets.dex.do/documentation/how-to-buy-ai-inference-on-dex.do.md) describes a default key covering current and future models. Buyers can create a separate key for selected models and edit its permissions. The dashboard shows account usage for accessible models. Those totals alone cannot settle the cost of an interrupted request or establish a hard limit for one key.
+
+If work resumes, first test a selected-model key on the buyer’s device using already purchased capacity. Check what the key can authorize, how quickly revocation works and whether the buyer can reconcile a dropped stream. Keep purchasing and signing outside that experiment. A single IDE address may already meet the buyer’s needs.
+
+## What a future version would need
 
 The concept is one API address for an IDE or agent, routing each request to a
 selected model through separately purchased DEX.DO access. DEX.DO would remain
@@ -29,9 +28,9 @@ The essential security constraint is **no unrestricted customer trading keys on
 the hosted service**. An approval button, encryption at rest or keeping the main
 wallet key elsewhere does not by itself restrict a hosted trading-note key.
 
-## Source-review findings, not live test results
+## Historical source review · 16 October 2026
 
-The review examined official CLI v0.8.0 at
+These findings concern the older purchase and handover path. They do not describe the current dashboard key. The review examined official CLI v0.8.0 at
 [`2053ece9323a408f38f8a163b11653b44a6d72c1`](https://github.com/gosh-sh/dexdo-cli/tree/2053ece9323a408f38f8a163b11653b44a6d72c1)
 and backend development source at
 [`7cef8cfa00666d8650b2fe4ed38ba55e68f28b72`](https://github.com/gosh-sh/dexdo/tree/7cef8cfa00666d8650b2fe4ed38ba55e68f28b72).
@@ -105,7 +104,4 @@ Before any future implementation or customer pilot, establish:
    Content retention/logging should be off by default. Independent review is
    needed before any wider customer launch.
 
-**Conclusion:** one API address remains a plausible product concept, but a safe,
-supported implementation without unrestricted hosted customer keys has not been
-demonstrated. Phase 1 success does not establish Phase 2 feasibility. No launch,
-live-funds safety or production-readiness claim is made.
+**Open decision.** A hosted relay would need a clear benefit over direct access and evidence that it cannot exercise unrestricted trading authority. The question remains open.

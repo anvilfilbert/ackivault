@@ -1,4 +1,6 @@
-use crate::protocol::{valid_agent, AgentId, AGENT_BYTES, STATE_VERSION};
+use crate::protocol::{
+    decode_agent, encode_agent, valid_agent, AgentId, AGENT_BYTES, STATE_VERSION,
+};
 use avm_contract_sdk::AccountAddress;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -12,7 +14,7 @@ pub struct Recipient {
 pub struct VaultState {
     pub owner_key: [u8; 32],
     /// V1 stores a signing key. V2 stores the full sending wallet address.
-    pub agent_key: AgentId,
+    pub agent: AgentId,
     pub expires_at: u32,
     pub cap: u128,
     pub spent: u128,
@@ -105,7 +107,7 @@ pub(crate) fn decode_recipient(bytes: &[u8]) -> Result<Recipient, VaultError> {
 
 fn valid_state(state: &VaultState) -> Result<(), VaultError> {
     if state.owner_key == [0; 32]
-        || !valid_agent(&state.agent_key, &state.owner_key)
+        || !valid_agent(&state.agent, &state.owner_key)
         || state.expires_at == 0
         || state.cap == 0
         || state.spent > state.cap
@@ -139,9 +141,8 @@ pub fn decode_state(bytes: &[u8]) -> Result<VaultState, VaultError> {
     let owner_key: [u8; 32] = bytes[1..33]
         .try_into()
         .map_err(|_| VaultError::InvalidStateEncoding)?;
-    let agent_key: AgentId = bytes[33..33 + AGENT_BYTES]
-        .try_into()
-        .map_err(|_| VaultError::InvalidStateEncoding)?;
+    let agent =
+        decode_agent(&bytes[33..33 + AGENT_BYTES]).ok_or(VaultError::InvalidStateEncoding)?;
     let fields = &bytes[33 + AGENT_BYTES..RECIPIENTS_OFFSET];
     let expires_at = u32::from_le_bytes(
         fields[0..4]
@@ -188,7 +189,7 @@ pub fn decode_state(bytes: &[u8]) -> Result<VaultState, VaultError> {
     }
     let state = VaultState {
         owner_key,
-        agent_key,
+        agent,
         expires_at,
         cap,
         spent,
@@ -216,7 +217,7 @@ pub fn encode_state(state: &VaultState) -> Result<Vec<u8>, VaultError> {
     let mut bytes = Vec::with_capacity(STATE_BYTES);
     bytes.push(STATE_VERSION);
     bytes.extend_from_slice(&state.owner_key);
-    bytes.extend_from_slice(&state.agent_key);
+    bytes.extend_from_slice(&encode_agent(state.agent));
     bytes.extend_from_slice(&state.expires_at.to_le_bytes());
     bytes.extend_from_slice(&state.cap.to_le_bytes());
     bytes.extend_from_slice(&state.spent.to_le_bytes());

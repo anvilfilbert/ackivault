@@ -2,13 +2,12 @@
 
 use avm_contract_sdk::{Contract, MessageInput, MessageOutput};
 
-pub mod abi;
-mod adapter;
-pub mod grant;
 pub mod initialization;
-pub mod state;
-
 mod protocol;
+#[path = "../../shared/mod.rs"]
+mod shared;
+use shared::adapter;
+pub use shared::{abi, grant, state};
 
 pub struct AckiVault;
 

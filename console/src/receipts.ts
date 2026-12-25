@@ -1,9 +1,10 @@
 import { z } from "zod";
+import { depositAccepted, depositReceived, grantRevoked, matchesEvent, paymentDispatched, withdrawalDispatched, type IndexedEvent } from "./indexed-events.js";
 import { decodeOutput } from "./acmo.js";
 
-export const decimalSchema = z.string().regex(/^(0|[1-9][0-9]*)$/);
-export const hashSchema = z.string().regex(/^[0-9a-f]{64}$/);
-export const addressSchema = z.string().regex(/^[0-9a-f]{64}:[0-9a-f]{64}$/);
+import { addressSchema, decimalSchema, hashSchema } from "./values.js";
+export { addressSchema, decimalSchema, hashSchema } from "./values.js";
+
 const hexSchema = z.string().regex(/^(?:[0-9a-f]{2})*$/);
 export const receiptSchema = z.object({
   charged_shells: decimalSchema,
@@ -100,35 +101,55 @@ export function verifyDelivery(before: Delivery, after: Delivery, amount: string
   return { ...after };
 }
 
-/**
- * Verify the pinned stand's 100-SHELL deposit shape, not arbitrary Cap'n Proto events.
- * Offsets follow AvmEvent/EventValue in runtime 06e96ef71006's embedded schema
- * (SDK 0748f4f0767a), checked against native receipts. The root has four data
- * words and six pointers; source IDs occupy bytes 88..152, then txHash, then
- * eventName and one amount_shells U128 field. Canonical U128(100) omits its zero
- * high word. Logical time, wall time, sequence and txHash remain opaque.
- */
 export function verifyFunding(call: Call, vault: string): void {
   const expectedVault = addressSchema.parse(vault);
   const context = `Funding receipt ${call.receipt.message_id} for ${expectedVault}`;
   if (call.method !== "stand.forward_deposit" || call.statusCode !== 0 || call.events.length !== 1) {
     throw new ReceiptError(`${context}: expected stand.forward_deposit status 0 and one vault acceptance; observed ${call.method} status ${call.statusCode} and ${call.events.length} events. Funding outcome is not reconciled; do not retry.`);
   }
-  const event = bytes(call.events[0]!);
-  const metadata = "0000000000000000" + "6face8a8a6cdeb2a" +
-    "150000000201000021000000020100002d00000002010000" +
-    "39000000da00000045000000060000004100000017000000";
-  const payload = "61636b697661756c742e6465706f7369745f6163636570746564000000000000" +
-    "040000000000020005000000720000000800000001000100" +
-    "616d6f756e745f7368656c6c73000000040000000000000000000000010000006400000000000000";
-  if (event.length !== 280 || event.subarray(0, 8).toString("hex") !== "0000000004000600" ||
-      event.subarray(24, 88).toString("hex") !== metadata || event.subarray(184).toString("hex") !== payload) {
-    throw new ReceiptError(`${context}: expected the pinned 280-byte external ackivault.deposit_accepted event with exactly amount_shells U128(100); received ${event.length} bytes with a mismatched layout, class, name or amount. Funding outcome is not reconciled; do not retry.`);
+  if (!matchesEvent(call.events[0]!, expectedVault, depositAccepted)) {
+    throw new ReceiptError(`${context}: expected a canonical 100-unit vault acceptance from this vault. Do not retry.`);
   }
-  const source = `${event.subarray(88, 120).toString("hex")}:${event.subarray(120, 152).toString("hex")}`;
-  if (source !== expectedVault) {
-    throw new ReceiptError(`${context}: deposit acceptance came from ${source}. Funding outcome is not reconciled; do not retry.`);
+}
+
+function verifyVaultEvent(call: Call, address: string, expected: IndexedEvent): void {
+  const output = decodeOutput(bytes(call.raw_executor_output));
+  const event = output.events[0];
+  if (event?.name !== expected.name || event.eventClass !== Buffer.from(expected.eventClass, "hex").readBigUInt64LE() ||
+      !matchesEvent(call.events[0]!, address, expected)) {
+    throw new ReceiptError(`${call.method}: expected event ${expected.name} from ${address} with matching payload`);
   }
+}
+
+export function verifyRevocation(call: Call, address: string): void {
+  const vault = decodeVault(call.raw_state);
+  if (call.method !== "ackivault.revoke" || call.statusCode !== 0 || !vault.revoked || vault.ownerNonce === null ||
+      call.events.length !== 1 || decodeOutput(bytes(call.raw_executor_output)).transfer !== null) {
+    throw new ReceiptError("Expected a successful revocation with one event and no outbound");
+  }
+  verifyVaultEvent(call, address, grantRevoked(vault.ownerNonce));
+}
+
+/** Reconcile accepted intent, indexed dispatch, acceptance and independent recipient state. */
+export function verifyTransfer(call: Call, snapshot: Call, vault: string, receiver: string, before: Delivery, amount: string): Delivery {
+  if (call.statusCode !== 0 || (call.method !== "ackivault.pay" && call.method !== "ackivault.withdraw") ||
+      snapshot.method !== "stand.snapshot" || snapshot.statusCode !== 0 || snapshot.events.length !== 0) {
+    throw new ReceiptError("Expected an accepted transfer followed by an event-free recipient snapshot");
+  }
+  const delivery = verifyDelivery(before, decodeRecipient(snapshot.raw_state), amount);
+  const state = decodeVault(call.raw_state);
+  const target = state.recipients[0]!;
+  const transfer = decodeOutput(bytes(call.raw_executor_output)).transfer;
+  if (state.recipients.length !== 1 || target.address !== receiver || transfer === null ||
+      transfer.destination !== receiver.replace(":", "") || transfer.amount !== BigInt(amount) ||
+      transfer.method !== BigInt(target.methodId) || transfer.reserve !== BigInt(target.reserve)) {
+    throw new ReceiptError(`${call.method}: outbound does not match the console recipient, amount, method and reserve`);
+  }
+  if (call.events.length !== 2 || !matchesEvent(call.events[1]!, receiver, depositReceived(delivery.count, delivery.received))) {
+    throw new ReceiptError(`${call.method}: expected a recipient event matching the confirmed count and amount`);
+  }
+  verifyVaultEvent(call, vault, call.method === "ackivault.pay" ? paymentDispatched(receiver, amount, state.spent) : withdrawalDispatched(receiver, amount));
+  return delivery;
 }
 
 /** Decode the pinned SDK's exact owner-inspection ACMO frame, not indexed event cells. */

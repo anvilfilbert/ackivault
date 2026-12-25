@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
 import { createServer, request } from "node:http";
 import { setTimeout } from "node:timers/promises";
@@ -139,19 +140,19 @@ test("guards_run_and_revision_before_native_work and safe_errors_cover_http_and_
     const initial = hostedSnapshotSchema.parse(JSON.parse((await hostedRequest(port, token, config.origin, "GET", "")).text));
     assert.equal(initial.runId, "first-run"); assert.equal(initial.revision, 0);
     for (const payload of [
-      { runId: "old-run", revision: 0, action: { action: "create" } },
-      { runId: "first-run", revision: 1, action: { action: "create" } },
+      { runId: "old-run", revision: 0, requestId: randomUUID(), action: { action: "create" } },
+      { runId: "first-run", revision: 1, requestId: randomUUID(), action: { action: "create" } },
     ]) assert.equal((await hostedRequest(port, token, config.origin, "POST", JSON.stringify(payload))).status, 409);
-    assert.equal((await hostedRequest(port, token, config.origin, "POST", JSON.stringify({ runId: "first-run", revision: 0, action: { action: "pay", amount: "0" } }))).status, 400);
+    assert.equal((await hostedRequest(port, token, config.origin, "POST", JSON.stringify({ runId: "first-run", revision: 0, requestId: randomUUID(), action: { action: "pay", amount: "0" } }))).status, 400);
     assert.equal(stand.evidenceDirectory, ""); assert.deepEqual(await readdir(directory), []);
-    const failed = await hostedRequest(port, token, config.origin, "POST", JSON.stringify({ runId: "first-run", revision: 0, action: { action: "create" } }));
+    const failed = await hostedRequest(port, token, config.origin, "POST", JSON.stringify({ runId: "first-run", revision: 0, requestId: randomUUID(), action: { action: "create" } }));
     assert.equal(failed.status, 502); assert.equal(failed.text.includes(directory), false);
     const haltedResponse = await hostedRequest(port, token, config.origin, "GET", "");
     assert.equal(haltedResponse.text.includes(directory), false);
     const halted = hostedSnapshotSchema.parse(JSON.parse(haltedResponse.text));
     assert.equal(halted.revision, 1); assert.equal(halted.state, "halted");
     assert.deepEqual(halted.snapshot.availableActions, []);
-    assert.equal((await hostedRequest(port, token, config.origin, "POST", JSON.stringify({ runId: "first-run", revision: 1, action: { action: "create" } }))).status, 409);
+    assert.equal((await hostedRequest(port, token, config.origin, "POST", JSON.stringify({ runId: "first-run", revision: 1, requestId: randomUUID(), action: { action: "create" } }))).status, 409);
   } finally { await closeServer(server); await fixture.close(); }
 });
 

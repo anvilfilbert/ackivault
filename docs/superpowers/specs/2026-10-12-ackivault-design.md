@@ -1,7 +1,7 @@
 # AckiVault Design
 
-Date: 2026-10-12
-Status: Core implemented and verified in the local AVM stand
+This document describes the V1 signing-key grant used by the Phase 1 console.
+The [V2 wallet experiment](../../verification.md#wallet-experiment) uses a different caller and state format.
 
 ## Purpose
 
@@ -17,14 +17,9 @@ that proves an authorized payment and the defined rejection cases. A source
 commit, a successful Rust unit suite, or a green CI badge alone is not proof of
 Mainnet safety.
 
-## Version And Trust Boundary
+## SDK versions and trust
 
-- Build and stand tests use the matching public SDK release
-  `avm-dev-335a0f09fdbc-sdk-0cbca40fad9a`, SDK commit `0cbca40fad9a`,
-  Rust `1.93.0`, and the Linux x86-64 release asset whose published SHA-256 is
-  `2171ee865bc9fc2e1a1274dfdd0f4330dc362b1f49d38c0a35c4de41aa61d6f3`.
-- The later public SDK `main` commit `72ee42dbf923f081bf29b4a1a1b6ea012b6af54f`
-  is reviewed for API drift but is not mixed with the older packaged stand.
+- The [verification guide](../../verification.md#reproduce-the-evidence) lists the matching V1 SDK, runtime, profile and checksums. Start with fresh state.
 - The AVM host is responsible for cryptographic verification of signed
   external messages. AckiVault checks the caller key provided in the canonical
   input; its own guest code cannot establish that the host verified a
@@ -34,12 +29,12 @@ Mainnet safety.
 
 ## Contract Shape
 
-Use the SDK's `MessageIsolated` `Contract` interface. The implementation has
-one contract crate, a compact fixed-version state codec, and a test recipient
-and funder fixture used only for the local-stand journey. The contract depends
-on no application server, indexer, oracle, scheduler, or upgrade contract.
-The separate [local console](../../../console/README.md) is a test interface,
-not a network gateway or part of the contract's authorization boundary.
+The two guest builds share [grant rules](../../../shared/grant.rs) and a
+[state codec](../../../shared/state.rs). The [V1 adapter](../../../contract/src/protocol.rs)
+checks the external signing key. The [V2 adapter](../../../avm07/src/protocol.rs)
+checks the sending wallet’s DApp ID and account ID. Each adapter defines its
+own version and converts its authority to and from bytes. Neither accepts the
+other’s state. The [console](../../../console/README.md) runs V1 only.
 
 Initialization requires a signed external caller. That caller's public key
 becomes the owner key. The initialization arguments contain one nonzero agent
@@ -132,7 +127,7 @@ verification are completed.
 
 ## Primary Sources
 
-- [AVM SDK examples](https://github.com/gosh-sh/avm-sdk/blob/0cbca40fad9a/examples/README.md)
-- [AVM SDK getting started](https://github.com/gosh-sh/avm-sdk/blob/0cbca40fad9a/docs/getting-started.md)
-- [FUEL and SHELL rules](https://github.com/gosh-sh/avm-sdk/blob/0cbca40fad9a/docs/fuel-and-fees.md)
-- [SDK guest interface](https://github.com/gosh-sh/avm-sdk/blob/0cbca40fad9a/crates/avm-contract-sdk/src/lib.rs)
+- [AVM SDK examples](https://github.com/gosh-sh/avm-sdk/blob/0748f4f0767a26da8bc363bcb6b5585539d6970e/examples/README.md)
+- [AVM SDK getting started](https://github.com/gosh-sh/avm-sdk/blob/0748f4f0767a26da8bc363bcb6b5585539d6970e/docs/getting-started.md)
+- [FUEL and SHELL rules](https://github.com/gosh-sh/avm-sdk/blob/0748f4f0767a26da8bc363bcb6b5585539d6970e/docs/fuel-and-fees.md)
+- [SDK guest interface](https://github.com/gosh-sh/avm-sdk/blob/0748f4f0767a26da8bc363bcb6b5585539d6970e/crates/avm-contract-sdk/src/lib.rs)

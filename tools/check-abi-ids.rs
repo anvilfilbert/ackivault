@@ -1,4 +1,4 @@
-#[path = "../contract/src/abi.rs"]
+#[path = "../shared/abi.rs"]
 mod abi;
 
 use std::fs;

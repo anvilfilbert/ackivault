@@ -84,7 +84,7 @@ async function ready(): Promise<HostedSnapshot> {
 }
 async function action(value: Action): Promise<HostedSnapshot> {
   const before = await snapshot();
-  const result = await hostedRequest(port, token, origin, "POST", JSON.stringify({ runId: before.runId, revision: before.revision, action: value }));
+  const result = await hostedRequest(port, token, origin, "POST", JSON.stringify({ runId: before.runId, revision: before.revision, requestId: randomUUID(), action: value }));
   assert.equal(result.status, 200, result.text); return hostedSnapshotSchema.parse(JSON.parse(result.text));
 }
 async function start(): Promise<HostedSnapshot> { await accepted("sudo", ["systemctl", "start", unit]); return ready(); }
@@ -114,7 +114,7 @@ try {
   await stop(); const restarted = await start();
   assert.notEqual(restarted.runId, first.runId); assert.equal(restarted.snapshot.vault, null); assert.deepEqual(await hashes(archive), saved);
   const pid = await mainPid();
-  const pending = hostedRequest(port, token, origin, "POST", JSON.stringify({ runId: restarted.runId, revision: 0, action: { action: "create" } }))
+  const pending = hostedRequest(port, token, origin, "POST", JSON.stringify({ runId: restarted.runId, revision: 0, requestId: randomUUID(), action: { action: "create" } }))
     .then((): string => "completed", (error: Error): string => error.name);
   let child = 0; const deadline = performance.now() + 5000;
   while (child === 0 && performance.now() < deadline) {

@@ -1,11 +1,13 @@
 import { z } from "zod";
-import { evidenceSnapshotSchema, localActionSchema, localSnapshotSchema, type LocalSnapshot } from "../src/local-model.js";
-import { amountValue, statusLabel, type Action } from "../src/model.js";
+import { evidenceSnapshotSchema, localSnapshotSchema, type LocalSnapshot } from "../src/local-model.js";
+import { amountValue, type Action } from "../src/model.js";
 import { element, text, render, showError } from "./render.js";
+import { recalled, reconcile, recordedOutcome, remember } from "./reconcile.js";
 
 const cachedViewSchema = z.union([localSnapshotSchema, evidenceSnapshotSchema]);
-const pendingSchema = localActionSchema.extend({ activityCount: z.number().int().nonnegative() });
-type Pending = z.infer<typeof pendingSchema>;
+class StaleRequest extends Error {
+  constructor(readonly requestId: string, message: string) { super(message); }
+}
 const refreshButton = element("refresh", HTMLButtonElement);
 let current: LocalSnapshot | null = null;
 let runId: string | null = null;
@@ -13,7 +15,11 @@ let runId: string | null = null;
 async function request(url: string, options: RequestInit): Promise<string> {
   const response = await fetch(url, { ...options, redirect: "error", cache: "no-store" });
   const json = await response.text();
-  if (!response.ok) throw new Error(z.object({ error: z.string() }).parse(JSON.parse(json)).error);
+  if (!response.ok) {
+    const failure = z.object({ error: z.string(), rejectedRequestId: z.uuid().optional() }).parse(JSON.parse(json));
+    if (response.status === 409 && failure.rejectedRequestId !== undefined) throw new StaleRequest(failure.rejectedRequestId, failure.error);
+    throw new Error(failure.error);
+  }
   return json;
 }
 
@@ -22,20 +28,6 @@ function lock(): void {
   refreshButton.disabled = true;
   for (const button of document.querySelectorAll<HTMLButtonElement>("[data-action]")) button.disabled = true;
   element("error", HTMLElement).hidden = true;
-}
-
-function recordedOutcome(view: LocalSnapshot, pending: Pending): string {
-  if (view.runId !== pending.runId || view.busy || view.failure !== null ||
-      view.revision !== pending.revision + 1 || view.lastRequestId !== pending.requestId) {
-    throw new Error("No completed result matches this request. Check the retained receipts.");
-  }
-  const { action } = pending;
-  const method = action.action === "fund" ? "stand.forward_deposit" : action.action === "create" ? "ackivault.inspect" : `ackivault.${action.action}`;
-  const receipt = view.activity[pending.activityCount];
-  if (receipt?.action !== method || ("amount" in action && receipt.amount !== action.amount)) {
-    throw new Error("The new receipt does not match the submitted action.");
-  }
-  return `${action.action} recorded · ${statusLabel(receipt.statusCode)}`;
 }
 
 function display(view: LocalSnapshot): void {
@@ -55,18 +47,15 @@ async function refresh(): Promise<void> {
     if (!("runId" in view)) { render(view); return; }
     if (runId !== null && view.runId !== runId) throw new Error("Local stand restarted. Review any previous receipts before reloading.");
     runId = view.runId;
-    const stored = sessionStorage.getItem(runId);
-    if (stored !== null) {
+    const pending = recalled(runId);
+    if (pending !== null) {
       text("action-result", uncertain);
-      const pending = pendingSchema.parse(JSON.parse(stored));
       if (view.busy || view.failure !== null || (view.revision !== pending.revision && view.lastRequestId !== pending.requestId)) {
         render({ ...view, availableActions: [] });
         if (!view.busy && view.failure === null) showError("Another action is recorded. Review the retained receipts before continuing.");
         return;
       }
-      // A delayed request still needs this exact revision, so it cannot execute alongside a new submission.
-      const outcome = view.revision === pending.revision ? "No action admitted in this view." : recordedOutcome(view, pending);
-      text("action-result", `${outcome} Nothing was resent.`);
+      text("action-result", reconcile(view, view, pending));
       sessionStorage.removeItem(runId);
     }
     display(view);
@@ -77,17 +66,22 @@ async function execute(action: Action): Promise<void> {
   if (current === null || !current.availableActions.includes(action.action)) return;
   if ("amount" in action) amountValue(action.amount);
   const submitted = { runId: current.runId, revision: current.revision, requestId: crypto.randomUUID(), action };
-  const pending: Pending = { ...submitted, activityCount: current.activity.length };
-  sessionStorage.setItem(submitted.runId, JSON.stringify(pending));
+  const pending = remember(submitted, current);
   lock();
   text("action-result", `Running ${action.action}… wait for the actual receipt.`);
   try {
     const json = await request("/api/action", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(submitted) });
     const view = localSnapshotSchema.parse(JSON.parse(json));
-    text("action-result", recordedOutcome(view, pending));
+    if (view.busy) throw new Error("Action is still in progress.");
+    text("action-result", recordedOutcome(view, view, pending));
     sessionStorage.removeItem(submitted.runId);
     display(view);
   } catch (error) {
+    if (error instanceof StaleRequest && error.requestId === submitted.requestId) {
+      sessionStorage.removeItem(submitted.runId);
+      text("action-result", "This view is out of date. Action not admitted. Use Refresh cached view to continue.");
+      return;
+    }
     text("action-result", uncertain);
     throw error;
   } finally { refreshButton.disabled = false; }

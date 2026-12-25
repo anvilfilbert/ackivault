@@ -24,7 +24,7 @@ fn valid_initialization_round_trips_exact_state() {
     let state = initialize([1; 32], &valid_args(), 99).expect("valid initialization");
 
     assert_eq!(state.owner_key, [1; 32]);
-    assert_eq!(state.agent_key, [2; 32]);
+    assert_eq!(state.agent, [2; 32]);
     assert_eq!(state.expires_at, 100);
     assert_eq!(state.cap, 1_000);
     assert_eq!(state.spent, 0);
@@ -179,6 +179,6 @@ fn owner_and_agent_must_be_distinct_at_creation_and_on_disk() {
     let mut bytes = encode_state(&state).unwrap();
     bytes.copy_within(1..33, 33);
     assert_eq!(decode_state(&bytes), Err(VaultError::InvalidStateEncoding));
-    state.agent_key = state.owner_key;
+    state.agent = state.owner_key;
     assert_eq!(encode_state(&state), Err(VaultError::InvalidStateEncoding));
 }

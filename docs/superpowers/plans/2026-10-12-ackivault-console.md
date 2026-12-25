@@ -1,5 +1,7 @@
 # AckiVault Console Implementation Plan
 
+> Historical plan. Paths, SDK versions and task checkboxes describe the original work. For the current builds and tests, use the [verification guide](../../verification.md) and [console instructions](../../../console/README.md).
+
 > **For agentic workers:** Use superpowers:executing-plans to implement this plan task by task.
 
 **Goal:** Deliver a local console backed by the real AVM stand and a separate viewer for verified CI evidence.

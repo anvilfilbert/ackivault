@@ -19,7 +19,7 @@ pub fn pay(
     balance_shells: u128,
     block_time: u32,
 ) -> Result<(VaultState, Payment), VaultError> {
-    if caller != state.agent_key {
+    if caller != state.agent {
         return Err(VaultError::UnauthorizedAgent);
     }
     if state.agent_nonce_present && nonce <= state.agent_nonce {

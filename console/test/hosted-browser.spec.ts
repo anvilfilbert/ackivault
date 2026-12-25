@@ -41,6 +41,21 @@ test("uncertain_payment_is_not_resent", async (): Promise<void> => {
   expect(fixture.paymentSubmissions()).toBe(1); expect((await fixture.snapshot()).snapshot.delivery).toEqual({ received: "10", count: "1" });
   await expect(page.getByTestId("hosted-outcome")).toContainText("recorded");
 });
+test("a stale tab cannot claim an identical payment by another tab", async (): Promise<void> => {
+  await fund();
+  const other = await browser.newPage();
+  await other.goto(fixture.origin);
+  await expect(other.getByTestId("pay")).toBeEnabled();
+  await page.getByTestId("pay").click();
+  await expect(page.getByTestId("received")).toHaveText("10");
+  await other.getByTestId("pay").click();
+  await expect(other.getByTestId("hosted-outcome")).toContainText("not admitted");
+  await other.getByTestId("refresh").click();
+  await expect(other.getByTestId("pay")).toBeEnabled();
+  expect((await fixture.snapshot()).snapshot.delivery).toEqual({ received: "10", count: "1" });
+  expect(fixture.paymentSubmissions()).toBe(2);
+  await other.close();
+});
 test("expired_login_never_replays_action", async (): Promise<void> => {
   await fund(); await fixture.expireLogin(); await page.getByTestId("pay").click();
   await expect(page.getByTestId("error")).toContainText("Sign in"); await expect(page.getByTestId("pay")).toBeDisabled();

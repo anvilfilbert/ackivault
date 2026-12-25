@@ -4,7 +4,7 @@ import { setTimeout } from "node:timers/promises";
 import path from "node:path";
 import { z } from "zod";
 import { actionSchema, amountValue, RequestError, snapshotSchema, type Action, type Activity, type Snapshot } from "./model.js";
-import { addressSchema, decodeCall, decodeInspection, decodeRecipient, decodeVault, hashSchema, receiptSchema, verifyDelivery, verifyFunding, type Call } from "./receipts.js";
+import { ReceiptError, addressSchema, decodeCall, decodeInspection, decodeVault, hashSchema, receiptSchema, verifyRevocation, verifyTransfer, verifyFunding, type Call } from "./receipts.js";
 import { executionLimitsSchema, evidenceLimitsSchema, standPathsSchema, type StandPaths, type ExecutionLimits, type EvidenceLimits } from "./hosted-config.js";
 import { EvidenceJournal, FUND_AMOUNT, provenanceSchema, type JournalIntent, type NativeCall, type NativeStep, type StandProvenance } from "./journal.js";
 import { runNativeCommand, type CommandResult } from "./operations.js";
@@ -59,7 +59,13 @@ export class LocalStand {
   snapshot(): Snapshot { return snapshotSchema.parse(this.view); }
   async shutdown(): Promise<void> { this.closing = true; while (this.operation !== null) await setTimeout(25); }
 
-  async execute(request: Action): Promise<Snapshot> {
+  get isClosing(): boolean { return this.closing; }
+
+  execute(request: Action): Promise<Snapshot> {
+    return this.executeOperation(randomUUID(), request);
+  }
+
+  async executeOperation(operationId: string, request: Action): Promise<Snapshot> {
     const action = actionSchema.parse(request);
     if (action.action === "pay" || action.action === "withdraw") amountValue(action.amount);
     if (this.closing) throw new RequestError(409, "This stand is shutting down; no new signed actions are accepted");
@@ -67,7 +73,7 @@ export class LocalStand {
     if (this.view.failure !== null) throw new RequestError(409, "Session halted after a stand failure; review saved receipts and start a fresh server");
     if (action.action === "create" && this.session !== null) throw new RequestError(409, "This console already owns a grant; start a fresh server for another isolated session");
     if (action.action !== "create" && this.session === null) throw new RequestError(409, "Create the local grant first");
-    this.operation = { operationId: randomUUID(), request: action };
+    this.operation = { operationId: z.uuid().parse(operationId), request: action };
     this.deadlineAtMs = performance.now() + this.config.execution.actionDeadlineMs;
     this.actionCommands = 0;
     try {
@@ -143,6 +149,7 @@ export class LocalStand {
   private async call(address: string, method: NativeCall["method"], args: string, identity: NativeCall["identity"], amount: string | null): Promise<Call> {
     const result = await this.accepted({ command: "call", method, identity }, ["--address", address, "--method", method, "--args-json", args, "--identity", identity, "--value-main", "0", "--extra-currencies", "", ...this.timestamps()]);
     const call = decodeCall(result.stdout);
+    if (call.method !== method) throw new ReceiptError(`Expected ${method}, received ${call.method}`);
     const entry: Activity = { action: method, identity, statusCode: call.statusCode, amount, fee: call.receipt.charged_shells, messageId: call.receipt.message_id, time: this.blockTime, file: result.file };
     this.view = { ...this.view, activity: [...this.view.activity, entry] };
     if (address === this.current().vault) this.view = { ...this.view, vault: { ...decodeVault(call.raw_state), address } };
@@ -155,10 +162,10 @@ export class LocalStand {
     this.view = { ...this.view, balance: { shells: decodeInspection(call.raw_executor_output), time: this.blockTime } };
   }
 
-  private async delivery(amount: string): Promise<void> {
+  private async delivery(transfer: Call, amount: string): Promise<void> {
     const call = await this.call(this.current().receiver, "stand.snapshot", "null", "user", null);
     if (call.statusCode !== 0) throw new Error(`Recipient snapshot rejected with status ${call.statusCode}; delivery remains unverified`);
-    this.view = { ...this.view, delivery: verifyDelivery(this.view.delivery, decodeRecipient(call.raw_state), amount) };
+    this.view = { ...this.view, delivery: verifyTransfer(transfer, call, this.current().vault, this.current().receiver, this.view.delivery, amount) };
   }
 
   private async apply(action: Exclude<Action, { action: "create" }>): Promise<void> {
@@ -168,12 +175,13 @@ export class LocalStand {
       const call = await this.call(session.receiver, "stand.forward_deposit", JSON.stringify(session.vault), "user", FUND_AMOUNT);
       verifyFunding(call, session.vault);
     } else if (action.action === "revoke") {
-      await this.call(session.vault, "ackivault.revoke", "null", "package-owner", null);
+      const call = await this.call(session.vault, "ackivault.revoke", "null", "package-owner", null);
+      if (call.statusCode === 0) verifyRevocation(call, session.vault);
     } else {
       const value = amountValue(action.amount);
       const body = action.action === "pay" ? Buffer.concat([Buffer.from([0]), le(value, 16)]) : Buffer.concat([Buffer.from(session.receiver.replace(":", ""), "hex"), le(DEPOSIT, 8), le(5n, 16), le(value, 16)]);
       const call = await this.call(session.vault, `ackivault.${action.action}`, JSON.stringify(`0x${body.toString("hex")}`), action.action === "pay" ? "user" : "package-owner", action.amount);
-      if (call.statusCode === 0) await this.delivery(action.amount);
+      if (call.statusCode === 0) await this.delivery(call, action.amount);
     }
     await this.inspect();
   }

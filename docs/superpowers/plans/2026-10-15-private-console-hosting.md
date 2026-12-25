@@ -1,5 +1,7 @@
 # Private Console Hosting Implementation Plan
 
+> Historical plan. Paths, SDK versions and task checkboxes describe the original work. For the current builds and tests, use the [verification guide](../../verification.md) and [console instructions](../../../console/README.md).
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Prepare the existing test-only AVM console for one authenticated remote operator, without deploying it or adding DEX.DO inference routing.
