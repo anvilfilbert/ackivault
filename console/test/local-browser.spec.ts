@@ -17,6 +17,9 @@ test("a lost local payment response locks actions until a read-only refresh veri
     await page.getByTestId("create").click();
     await page.getByTestId("fund").click();
     await expect(page.getByTestId("pay")).toBeEnabled();
+    const other = await page.context().newPage();
+    await other.goto(origin);
+    await expect(other.getByTestId("pay")).toBeEnabled();
     let submissions = 0;
     await page.route("**/api/action", async (route): Promise<void> => {
       submissions++;
@@ -33,6 +36,22 @@ test("a lost local payment response locks actions until a read-only refresh veri
     await expect(page.getByTestId("pay")).toBeEnabled();
     await expect(page.getByTestId("received")).toHaveText("10");
     expect(submissions).toBe(1);
+
+    // The losing tab submits the identical amount at the old revision.
+    let stalePosts = 0;
+    other.on("request", (request): void => {
+      if (request.method() === "POST") stalePosts++;
+    });
+    await other.getByTestId("pay").click();
+    await expect(other.getByTestId("action-result")).toContainText("not admitted");
+    await expect(other.getByTestId("pay")).toBeDisabled();
+    await other.getByTestId("refresh").click();
+    await expect(other.getByTestId("pay")).toBeEnabled();
+    await expect(other.getByTestId("received")).toHaveText("10");
+    await other.reload();
+    await expect(other.getByTestId("pay")).toBeEnabled();
+    expect(stalePosts).toBe(1);
+    await other.close();
     expect(stand.snapshot().delivery).toEqual({ received: "10", count: "1" });
   } finally { await stand.shutdown(); await closeServer(server); }
 });

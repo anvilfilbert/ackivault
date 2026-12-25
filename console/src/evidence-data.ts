@@ -3,7 +3,7 @@ import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import { snapshotSchema, type Activity, type Snapshot } from "./model.js";
-import { addressSchema, decodeCall, decodeRecipient, decodeVault, hashSchema, ReceiptError, verifyDelivery, verifyFunding, type Call, type Vault } from "./receipts.js";
+import { addressSchema, decodeCall, decodeRecipient, decodeVault, hashSchema, ReceiptError, verifyRevocation, verifyTransfer, verifyFunding, type Call, type Vault } from "./receipts.js";
 
 type SavedCall = Call & { file: string };
 const deployment = z.object({ error: z.literal("funding_required"), address: addressSchema });
@@ -25,17 +25,6 @@ function verifySequence(calls: readonly SavedCall[]): void {
     if (receipt.height <= previousHeight) throw new ReceiptError(`${file}: receipt height ${receipt.height} must follow ${previousHeight}`);
     seen.add(receipt.message_id);
     previousHeight = receipt.height;
-  }
-}
-
-// The pinned stand indexes both the vault's dispatch and the recipient's acceptance.
-function verifyEvents(call: SavedCall, expected: readonly [string, string][]): void {
-  if (call.events.length !== expected.length) throw new ReceiptError(`${call.file}: expected ${expected.length} events, observed ${call.events.length}`);
-  for (const [index, [eventClass, address]] of expected.entries()) {
-    const event = call.events[index]!;
-    if (event.slice(64, 80) !== eventClass || event.slice(176, 304) !== address.replace(":", "")) {
-      throw new ReceiptError(`${call.file}: expected event ${index} of class ${eventClass} from ${address}`);
-    }
   }
 }
 
@@ -66,12 +55,6 @@ export async function loadEvidence(directory: string, commit: string, runUrl: st
   verifySequence([deposit, pay, paid, overCap, wrongKey, revoke, revokedPay, withdraw, withdrawn]);
 
   verifyFunding(deposit, address);
-  verifyEvents(pay, [["c3841027b8f21b57", address], ["259c7df26b8f721b", receiver]]);
-  verifyEvents(revoke, [["a11080443204e12d", address]]);
-  verifyEvents(withdraw, [["61bf518cf4c84aa3", address], ["259c7df26b8f721b", receiver]]);
-  verifyEvents(paid, []);
-  verifyEvents(withdrawn, []);
-
   const payment = verifyVault(pay, {
     owner: identities.package_owner, agent: identities.user, expiresAt: 1800007200, cap: "1000", spent: "15", remaining: "985",
     revoked: false, ownerNonce: null, agentNonce: "1", recipients: [{ address: receiver, methodId: "16807661482522038394", reserve: "5" }],
@@ -79,6 +62,7 @@ export async function loadEvidence(directory: string, commit: string, runUrl: st
   verifyVault(overCap, payment);
   verifyVault(wrongKey, payment);
   const revoked = verifyVault(revoke, { ...payment, revoked: true, ownerNonce: "3" });
+  verifyRevocation(revoke, address);
   verifyVault(revokedPay, revoked);
   const vault = verifyVault(withdraw, { ...revoked, ownerNonce: "4" });
 
@@ -86,8 +70,8 @@ export async function loadEvidence(directory: string, commit: string, runUrl: st
   if (initial.received !== "0" || initial.count !== "0") {
     throw new ReceiptError("deposit.json: expected the recipient to start with zero SHELL and no receipts");
   }
-  const first = verifyDelivery(initial, decodeRecipient(paid.raw_state), "10");
-  const delivery = verifyDelivery(first, decodeRecipient(withdrawn.raw_state), "7");
+  const first = verifyTransfer(pay, paid, address, receiver, initial, "10");
+  const delivery = verifyTransfer(withdraw, withdrawn, address, receiver, first, "7");
   return snapshotSchema.parse({
     source: { kind: "evidence", commit, runUrl }, vault: { ...vault, address }, balance: null, delivery,
     activity: [

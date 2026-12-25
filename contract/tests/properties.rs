@@ -7,7 +7,7 @@ use proptest::prelude::*;
 fn vault(reserves: &[u128], cap: u128, expires_at: u32) -> VaultState {
     VaultState {
         owner_key: [1; 32],
-        agent_key: [2; 32],
+        agent: [2; 32],
         expires_at,
         cap,
         spent: 0,
@@ -88,7 +88,7 @@ fn states() -> impl Strategy<Value = VaultState> {
             |(
                 recipients,
                 owner_key,
-                agent_key,
+                agent,
                 cap,
                 spent,
                 expiry,
@@ -97,7 +97,7 @@ fn states() -> impl Strategy<Value = VaultState> {
                 agent_nonce,
             )| VaultState {
                 owner_key,
-                agent_key,
+                agent,
                 recipients,
                 cap,
                 expires_at: expiry,
@@ -110,7 +110,7 @@ fn states() -> impl Strategy<Value = VaultState> {
             },
         )
         .prop_filter("distinct signing keys", |state| {
-            state.owner_key != state.agent_key
+            state.owner_key != state.agent
         })
 }
 
@@ -169,7 +169,7 @@ proptest! {
             prop_assert_eq!(next.cap, original.cap);
             prop_assert_eq!(next.expires_at, original.expires_at);
             prop_assert_eq!(next.owner_key, original.owner_key);
-            prop_assert_eq!(next.agent_key, original.agent_key);
+            prop_assert_eq!(next.agent, original.agent);
             prop_assert_eq!(next.owner_nonce, nonce);
             prop_assert_eq!(next.agent_nonce, nonce);
             prop_assert!(next.agent_nonce_present && next.owner_nonce_present);

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
 import { request, type IncomingMessage } from "node:http";
 import { readFile, mkdir, mkdtemp } from "node:fs/promises";
@@ -35,7 +36,7 @@ test("one_admitted_action_consumes_one_revision and lost_response_does_not_allow
   const token = await fixture.sign(userClaims(fixture), "first");
   let revision = 0;
   async function action(value: Action): Promise<HostedSnapshot> {
-    const response = await hostedRequest(port, token, config.origin, "POST", JSON.stringify({ runId: "native-http-run", revision, action: value }));
+    const response = await hostedRequest(port, token, config.origin, "POST", JSON.stringify({ runId: "native-http-run", revision, requestId: randomUUID(), action: value }));
     assert.equal(response.status, 200, response.text);
     const snapshot = hostedSnapshotSchema.parse(JSON.parse(response.text)); revision = snapshot.revision; return snapshot;
   }
@@ -46,7 +47,7 @@ test("one_admitted_action_consumes_one_revision and lost_response_does_not_allow
   try {
     await action({ action: "create" }); await action({ action: "fund" });
     assert.equal(revision, 2);
-    const lostBody = JSON.stringify({ runId: "native-http-run", revision, action: { action: "pay", amount: "10" } });
+    const lostBody = JSON.stringify({ runId: "native-http-run", revision, requestId: randomUUID(), action: { action: "pay", amount: "10" } });
     await new Promise<void>((resolve, reject): void => {
       const call = request({ host: "127.0.0.1", port, method: "POST", path: "/api/action", headers: {
         host: new URL(config.origin).host, origin: config.origin, "cf-access-jwt-assertion": token, "content-type": "application/json",
@@ -98,7 +99,7 @@ test("an expired grant rejects hosted payment without spending allowance or deli
   try {
     let revision = 0;
     for (const action of [{ action: "create" }, { action: "fund" }, { action: "pay", amount: "10" }] as const) {
-      const response = await hostedRequest(port, token, config.origin, "POST", JSON.stringify({ runId: "expired-native-run", revision, action }));
+      const response = await hostedRequest(port, token, config.origin, "POST", JSON.stringify({ runId: "expired-native-run", revision, requestId: randomUUID(), action }));
       assert.equal(response.status, 200, response.text);
       const snapshot = hostedSnapshotSchema.parse(JSON.parse(response.text)); revision = snapshot.revision;
       if (action.action === "pay") {

@@ -242,10 +242,15 @@ test("native console transfers, enforces its grant and rejects unsafe requests",
     const submission = payload({ action: "pay", amount: "10" }, 2);
     const payment = await action(submission, origin);
     assert.equal(payment.status, 200, await payment.clone().text());
-    assert.equal((await action(submission, origin)).status, 409);
+    const replayedPost = await action(submission, origin);
+    assert.equal(replayedPost.status, 409);
+    assert.equal(Object.hasOwn(await replayedPost.json(), "rejectedRequestId"), false);
     const paid = localSnapshotSchema.parse(await (await fetch(`${origin}/api/snapshot`)).json());
     assert.equal(paid.revision, 3);
     assert.equal(paid.lastRequestId, localActionSchema.parse(JSON.parse(submission)).requestId);
+    const receipt = paid.activity.find((entry): boolean => entry.action === "ackivault.pay")!;
+    const intent = await readFile(path.join(stand.evidenceDirectory, receipt.file.replace(".json", ".intent.json")), "utf8");
+    assert.equal(z.object({ operationId: z.uuid() }).parse(JSON.parse(intent)).operationId, paid.lastRequestId);
     assert.equal(paid.busy, false);
     assert.equal(paid.vault?.spent, "15");
     assert.equal(paid.delivery.received, "10");

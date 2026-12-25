@@ -7,7 +7,11 @@ use ackivault_wallet::{
 use avm_contract_sdk::{decode_message_input, Contract, MessageOutput, StateUpdate};
 
 const OWNER: [u8; 32] = [1; 32];
-const WALLET: [u8; 64] = [2; 64];
+const WALLET: [u8; 64] = {
+    let mut address = [2; 64];
+    address[32] = 7;
+    address
+};
 const VAULT: [u8; 64] = [9; 64];
 
 fn envelope(time: u32, state: &[u8], source: &[u8; 64], key: &[u8; 32], message: &[u8]) -> Vec<u8> {
@@ -101,7 +105,13 @@ fn separate_deployer_owner_and_wallet() {
     assert_eq!(state.len(), 505);
     assert_eq!(state[0], 2);
     assert_eq!(state[1..33], OWNER);
-    assert_eq!(decode_state(&state).unwrap().agent_key, WALLET);
+    let decoded = decode_state(&state).unwrap();
+    assert_eq!(decoded.agent.dapp_id, WALLET[..32]);
+    assert_eq!(decoded.agent.account_id, WALLET[32..]);
+    assert_eq!(
+        ackivault_wallet::state::encode_state(&decoded).unwrap(),
+        state
+    );
     assert_eq!(decode_state(&[1; 473]), Err(VaultError::InvalidStateLength));
     rejected(deploy([0; 64]), VaultError::InvalidAgentKey);
     rejected(
@@ -133,6 +143,8 @@ fn wallet_spend_and_recovery() {
     rejected(pay(&paid, WALLET, 1, 1, 11), VaultError::InvalidAgentNonce);
     rejected(pay(&paid, WALLET, 2, 81, 11), VaultError::CapExceeded);
     rejected(pay(&paid, WALLET, 2, 1, 100), VaultError::GrantExpired);
+    let exact = accepted(pay(&paid, WALLET, 2, 80, 11));
+    assert_eq!(decode_state(&exact).unwrap().spent, 100);
     let revoked = accepted(process(&external(OWNER, 1, REVOKE_METHOD_ID, &[], &paid)));
     rejected(pay(&revoked, WALLET, 2, 1, 12), VaultError::GrantRevoked);
     let mut recovery = vec![3; 64];

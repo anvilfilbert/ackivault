@@ -8,8 +8,8 @@ use libfuzzer_sys::fuzz_target;
 fn assert_initialized(state: &VaultState, args: &[u8]) {
     assert_eq!(args.len(), 405);
     assert_eq!(state.owner_key, [1; 32]);
-    assert_eq!(state.agent_key, args[..32]);
-    assert_ne!(state.owner_key, state.agent_key);
+    assert_eq!(state.agent, args[..32]);
+    assert_ne!(state.owner_key, state.agent);
     assert_eq!(state.expires_at.to_le_bytes(), args[32..36]);
     assert_eq!(state.cap.to_le_bytes(), args[36..52]);
     assert_eq!(state.recipients.len(), usize::from(args[52]));
@@ -47,8 +47,8 @@ fuzz_target!(|bytes: &[u8]| {
         );
         assert!(state.spent <= state.cap);
         assert_ne!(state.owner_key, [0; 32]);
-        assert_ne!(state.agent_key, [0; 32]);
-        assert_ne!(state.owner_key, state.agent_key);
+        assert_ne!(state.agent, [0; 32]);
+        assert_ne!(state.owner_key, state.agent);
     }
     if let Ok(state) = initialize([1; 32], bytes, 10) {
         assert_initialized(&state, bytes);

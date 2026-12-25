@@ -35,7 +35,7 @@ fuzz_target!(|bytes: &[u8]| {
         };
         assert!(input.state.is_empty());
         assert_eq!(next.owner_key, key);
-        assert_ne!(next.owner_key, next.agent_key);
+        assert_ne!(next.owner_key, next.agent);
         assert_eq!(next.spent, 0);
         assert!(!next.revoked);
         assert!(output.outbound_intents.is_empty());
@@ -44,7 +44,7 @@ fuzz_target!(|bytes: &[u8]| {
     }
     let before = decode_state(input.state).expect("accepted prior state must be valid");
     assert_eq!(next.owner_key, before.owner_key);
-    assert_eq!(next.agent_key, before.agent_key);
+    assert_eq!(next.agent, before.agent);
     assert_eq!(next.expires_at, before.expires_at);
     assert_eq!(next.cap, before.cap);
     assert_eq!(next.recipients, before.recipients);
@@ -71,7 +71,7 @@ fuzz_target!(|bytes: &[u8]| {
     assert_eq!(message.value_main, 0);
     assert!(message.extra.is_empty());
     if message.method_id == PAY_METHOD_ID {
-        assert_eq!(key, before.agent_key);
+        assert_eq!(key, before.agent);
         assert!(!before.revoked && input.context.block_time < before.expires_at);
         assert!(!before.agent_nonce_present || message.nonce > before.agent_nonce);
         assert_eq!(

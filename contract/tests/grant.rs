@@ -5,7 +5,7 @@ use avm_contract_sdk::AccountAddress;
 fn vault() -> VaultState {
     VaultState {
         owner_key: [1; 32],
-        agent_key: [2; 32],
+        agent: [2; 32],
         expires_at: 100,
         cap: 100,
         spent: 0,

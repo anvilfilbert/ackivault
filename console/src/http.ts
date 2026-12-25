@@ -2,7 +2,8 @@ import { readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { ZodError } from "zod";
 import { localActionSchema, localSnapshotSchema, type LocalSnapshot } from "./local-model.js";
-import { amountValue, RequestError, snapshotSchema, type Snapshot } from "./model.js";
+import { AdmissionError, actionSession } from "./admission.js";
+import { RequestError, snapshotSchema, type Snapshot } from "./model.js";
 import type { LocalStand } from "./stand.js";
 
 type Handler = (request: IncomingMessage, response: ServerResponse) => Promise<void>;
@@ -12,7 +13,7 @@ const staticFiles = new Map<string, { url: URL; contentType: string }>([
   ["/app.js", { url: new URL("../browser/app.js", import.meta.url), contentType: "text/javascript; charset=utf-8" }],
 ]);
 
-function json(response: ServerResponse, status: number, data: Snapshot | { error: string }): void {
+function json(response: ServerResponse, status: number, data: Snapshot | { error: string; rejectedRequestId?: string }): void {
   response.writeHead(status, { "content-type": "application/json; charset=utf-8" });
   response.end(JSON.stringify(data));
 }
@@ -44,7 +45,8 @@ function serverWithRoutes(routes: Map<string, Handler>): Server {
       await serveConsoleAsset(request, response, new URL("../browser/app.js", import.meta.url));
     }
     void serve().catch((error: Error): void => {
-      if (error instanceof RequestError) json(response, error.status, { error: error.message });
+      if (error instanceof AdmissionError && error.rejectedRequestId !== null) json(response, 409, { error: error.message, rejectedRequestId: error.rejectedRequestId });
+      else if (error instanceof RequestError) json(response, error.status, { error: error.message });
       else if (error instanceof ZodError || error instanceof SyntaxError) json(response, 400, { error: `Invalid request: ${error.message}` });
       else { console.error(JSON.stringify({ event: "console_request_failed", name: error.name, message: error.message })); json(response, 500, { error: error.message }); }
     });
@@ -66,28 +68,16 @@ export async function body(request: IncomingMessage): Promise<string> {
 }
 
 export function createLiveServer(stand: LocalStand): Server {
-  let revision = 0;
-  let busy = false;
-  let lastRequestId: string | null = null;
+  const session = actionSession(stand);
   function snapshot(): LocalSnapshot {
-    const view = stand.snapshot();
-    return localSnapshotSchema.parse({ ...view, runId: stand.runId, revision, busy, lastRequestId,
-      availableActions: busy ? [] : view.availableActions });
+    const { snapshot: view, ...state } = session.snapshot();
+    return localSnapshotSchema.parse({ ...view, ...state });
   }
   return serverWithRoutes(new Map<string, Handler>([
     ["GET /api/snapshot", async (_request, response): Promise<void> => { json(response, 200, snapshot()); }],
     ["POST /api/action", async (request, response): Promise<void> => {
       const submitted = localActionSchema.parse(JSON.parse(await body(request)));
-      const { action } = submitted;
-      if (action.action === "pay" || action.action === "withdraw") amountValue(action.amount);
-      if (submitted.runId !== stand.runId) throw new RequestError(409, "Local stand restarted. Reload to start a new session.");
-      if (submitted.revision !== revision) throw new RequestError(409, "Stale local view. Refresh without repeating the action.");
-      if (busy || !stand.snapshot().availableActions.includes(action.action)) throw new RequestError(409, "Action unavailable. Refresh the recorded view.");
-      if (revision === Number.MAX_SAFE_INTEGER) throw new RequestError(409, "Local revision limit reached. Start a fresh session.");
-      // Reserve the revision before yielding, even if the HTTP connection closes mid-action.
-      revision++; busy = true; lastRequestId = submitted.requestId;
-      try { await stand.execute(action); }
-      finally { busy = false; }
+      await session.submit(submitted);
       json(response, 200, snapshot());
     }],
   ]));

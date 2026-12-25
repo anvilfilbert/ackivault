@@ -1,17 +1,11 @@
 #![forbid(unsafe_code)]
 
-#[path = "../../contract/src/abi.rs"]
-pub mod abi;
-#[path = "../../contract/src/adapter.rs"]
-mod adapter;
-#[path = "../../contract/src/grant.rs"]
-pub mod grant;
-#[path = "../../contract/src/initialization.rs"]
-pub mod initialization;
-#[path = "../../contract/src/state.rs"]
-pub mod state;
 use avm_contract_sdk::{Contract, MessageInput, MessageOutput};
 mod protocol;
+#[path = "../../shared/mod.rs"]
+mod shared;
+use shared::adapter;
+pub use shared::{abi, grant, initialization, state};
 
 pub struct AckiVault;
 

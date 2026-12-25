@@ -1,9 +1,8 @@
 import { z } from "zod";
-import { hostedSnapshotSchema, publicFaultSchema, type HostedAction, type HostedSnapshot, type PublicFault } from "../src/hosted-model.js";
-import { statusLabel, type Action, type Activity } from "../src/model.js";
+import { hostedSnapshotSchema, publicFaultSchema, type HostedSnapshot, type PublicFault } from "../src/hosted-model.js";
+import { type Action, type Submission } from "../src/model.js";
 import { element, text, render, showError } from "./render.js";
-
-type Pending = { request: HostedAction; previousIds: readonly string[] };
+import { recalled, reconcile, recordedOutcome, remember, type Pending } from "./reconcile.js";
 let current: HostedSnapshot | null = null;
 let pending: Pending | null = null;
 let changedRun = false;
@@ -31,14 +30,6 @@ async function request(url: string, options: RequestInit): Promise<HostedSnapsho
 function disableActions(): void {
   for (const button of document.querySelectorAll<HTMLButtonElement>("[data-action]")) button.disabled = true;
 }
-function matchesRecorded(view: HostedSnapshot, submitted: Pending): boolean {
-  if (view.state !== "ready" || view.fault !== null || view.revision !== submitted.request.revision + 1) return false;
-  const action = submitted.request.action;
-  if (action.action === "create") return current?.snapshot.vault === null && view.snapshot.vault !== null;
-  const method = action.action === "fund" ? "stand.forward_deposit" : `ackivault.${action.action}`;
-  const entries = view.snapshot.activity.filter((entry: Activity): boolean => !submitted.previousIds.includes(entry.messageId) && entry.action === method);
-  return entries.length === 1 && (action.action !== "pay" && action.action !== "withdraw" || entries[0]!.amount === action.amount);
-}
 function display(view: HostedSnapshot): void {
   render(view.snapshot);
   element("hosted-session", HTMLElement).hidden = false;
@@ -50,34 +41,52 @@ function display(view: HostedSnapshot): void {
 }
 async function refresh(): Promise<void> {
   if (requesting) return;
+  requesting = true;
+  disableActions();
+  element("refresh", HTMLButtonElement).disabled = true;
+  try { await readSnapshot(); }
+  finally {
+    requesting = false;
+    element("refresh", HTMLButtonElement).disabled = false;
+    if (current !== null) display(current);
+  }
+}
+async function readSnapshot(): Promise<void> {
   const view = await request("/api/snapshot", { method: "GET" });
   if (current !== null && current.runId !== view.runId) changedRun = true;
-  if (!changedRun && pending !== null && matchesRecorded(view, pending)) {
-    pending = null; text("hosted-outcome", "A matching outcome is recorded. No action was resent.");
-  }
-  if (!changedRun && pending !== null && view.state === "ready" && view.fault === null && view.revision === pending.request.revision) {
-    // A later manual action still uses this same revision, so a delayed old request cannot also execute.
-    pending = null; text("hosted-outcome", "The action is not admitted in this recorded view. Nothing was resent.");
+  if (!changedRun) {
+    pending = recalled(view.runId);
+    if (pending !== null && view.state === "ready" && view.fault === null) {
+      text("hosted-outcome", reconcile(view, view.snapshot, pending));
+      sessionStorage.removeItem(view.runId);
+      pending = null;
+    }
   }
   locked = false;
-  current = view; display(view);
+  current = view;
   if (pending === null && !changedRun && view.state === "ready") element("error", HTMLElement).hidden = true;
 }
 async function execute(action: Action): Promise<void> {
   if (current === null || changedRun || pending !== null || locked || requesting || current.state !== "ready") return;
-  const submitted: HostedAction = { runId: current.runId, revision: current.revision, action };
-  pending = { request: submitted, previousIds: current.snapshot.activity.map((entry: Activity): string => entry.messageId) };
+  const submitted: Submission = { runId: current.runId, requestId: crypto.randomUUID(), revision: current.revision, action };
+  pending = remember(submitted, current.snapshot);
   requesting = true; disableActions(); element("refresh", HTMLButtonElement).disabled = true;
   element("error", HTMLElement).hidden = true; text("hosted-outcome", `Running ${action.action}; waiting for a verified recorded outcome.`);
   try {
     const view = await request("/api/action", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(submitted) });
-    if (view.runId !== submitted.runId || view.revision !== submitted.revision + 1) throw new ResponseFailure("Unexpected session response. The result is unknown; refresh without repeating it.", null);
+    if (view.state !== "ready" || view.fault !== null) throw new ResponseFailure("Action did not complete. Review the recorded view.", null);
+    text("hosted-outcome", recordedOutcome(view, view.snapshot, pending));
+    sessionStorage.removeItem(submitted.runId);
     pending = null; current = view;
-    const result = view.snapshot.activity.filter((entry: Activity): boolean => entry.action === `ackivault.${action.action}` || action.action === "fund" && entry.action === "stand.forward_deposit").at(-1);
-    text("hosted-outcome", result === undefined ? "Test grant creation recorded." : `Outcome recorded: ${statusLabel(result.statusCode)}.`);
   } catch (error) {
-    if (!(error instanceof ResponseFailure)) throw error;
     locked = true;
+    if (!(error instanceof ResponseFailure)) throw error;
+    if (error.fault?.code === "STALE_REVISION" && error.fault.rejectedRequestId === submitted.requestId) {
+      sessionStorage.removeItem(submitted.runId);
+      pending = null;
+      text("hosted-outcome", "Stale view. Action not admitted. Refresh the recorded view.");
+      return;
+    }
     // An auth denial can describe an invisible transport retry after the original request executed.
     if (error.fault?.code === "STALE_RUN") changedRun = true;
     showError(error.message);

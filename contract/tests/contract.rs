@@ -199,7 +199,7 @@ fn signed_external_initialization_sets_owner_and_grant() {
     };
     let state = decode_state(&bytes).expect("valid state");
     assert_eq!(state.owner_key, [1; 32]);
-    assert_eq!(state.agent_key, [2; 32]);
+    assert_eq!(state.agent, [2; 32]);
     assert_eq!(state.cap, 100);
 }
 
@@ -214,7 +214,7 @@ fn named_deployment_initializes_the_requested_grant() {
         panic!("initialization must replace state");
     };
     let state = decode_state(&bytes).expect("valid state");
-    assert_eq!(state.agent_key, [2; 32]);
+    assert_eq!(state.agent, [2; 32]);
     assert_eq!(state.cap, 100);
 }
 
