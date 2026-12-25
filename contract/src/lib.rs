@@ -8,6 +8,8 @@ pub mod grant;
 pub mod initialization;
 pub mod state;
 
+mod protocol;
+
 pub struct AckiVault;
 
 impl Contract for AckiVault {

@@ -16,7 +16,7 @@ The [local web console](console/README.md) exposes the test flow: create, fund, 
 
 This is an open-source learning and reference example for AVM contract authors and agent developers, not a hosted custody service or a DEX.DO connector. Use the source, tests and receipts to explore bounded spending and failure handling; the example does not purchase inference or manage a customer's network wallet.
 
-**Status: Phase 1 learning milestone complete; project paused.** The local AVM demonstration and separate authenticated private-console laboratory have passed their bounded Linux CI checks; see the [verification scope](docs/verification.md#private-console-qualification). They are not independently audited or network-deployed wallets; passing tests are not approval for real funds. No console entrypoint connects to Shellnet or Mainnet. No real keys, funded network accounts or network deployment configuration belong in this repository. Do not deposit real funds.
+**Phase 1 is complete. The hosted lab is offline and Phase 2 remains paused.** [Previous Linux results](docs/verification.md#private-console-qualification) apply only to the cited revisions. This experimental code has no independent audit or network deployment. No console entrypoint connects to Shellnet or Mainnet. No real keys, funded network accounts or network deployment configuration belong in this repository. Do not deposit real funds.
 
 ## The bigger idea: several sellers, one API
 
@@ -41,7 +41,16 @@ The intended benefit is less connection management: one place to see purchased c
 - [Contract source](contract/src) and [behavior tests](contract/tests).
 - [Design and trust boundaries](docs/superpowers/specs/2026-10-12-ackivault-design.md).
 
-## Verify
+## Choose a test environment
+
+| Target | Agent authority | How to verify |
+| --- | --- | --- |
+| [Phase 1 console and receipts](contract/) · SDK 0.2.0 | A separate external signing key, distinct from the owner | [Original stand and console](docs/verification.md#reproduce-the-evidence) |
+| [Wallet experiment](avm07/) · SDK 0.7.7 | An internal request from one fixed wallet address | [Guest tests and Linux stand](docs/verification.md#wallet-experiment) |
+
+The two builds share the spending rules. They use different message formats and incompatible state. Keep each stand, profile, receipt set and build together. The console only supports the first row.
+
+## Verify the Phase 1 console contract
 
 Use Linux x86-64-v3 with glibc 2.39 or later, Rustup and `jq`. Install the [pinned AVM SDK 0.2.0 / guest SDK 0.1.1 release](https://github.com/gosh-sh/avm-sdk/releases/tag/avm-dev-06e96ef71006-sdk-0748f4f0767a), and put its `bin/` directory on `PATH`. Do not mix the packaged stand with a different SDK revision. The Rust version is pinned in `rust-toolchain.toml`; Cargo pins the matching SDK source.
 

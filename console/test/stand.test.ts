@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
 import { LocalStand } from "../src/stand.js";
 import { createLiveServer, listen } from "../src/http.js";
-import { RequestError, snapshotSchema } from "../src/model.js";
+import { localActionSchema, localSnapshotSchema } from "../src/local-model.js";
+import { RequestError, snapshotSchema, type Action } from "../src/model.js";
 import { decodeCall, decodeInspection, decodeRecipient, decodeVault, ReceiptError, verifyFunding } from "../src/receipts.js";
 import { hostStatus } from "./http-request.js";
 import { nativeCommand, nativeRecipientSnapshot, receiptLossSdk } from "./receipt-loss.js";
@@ -216,19 +218,20 @@ test("native console transfers, enforces its grant and rejects unsafe requests",
   const server = createLiveServer(stand);
   const port = await listen(server, 0);
   const origin = `http://127.0.0.1:${port}`;
+  function payload(action: Action, revision: number): string {
+    return JSON.stringify({ runId: stand.runId, revision, requestId: randomUUID(), action });
+  }
   async function action(body: string, requestOrigin: string): Promise<Response> {
     return fetch(`${origin}/api/action`, { method: "POST", headers: { origin: requestOrigin, "content-type": "application/json" }, body });
   }
   try {
-    assert.equal((await action('{"action":"create"}', "https://untrusted.invalid")).status, 403);
-    assert.equal((await action('{"action":"pay","amount":"-1"}', origin)).status, 400);
+    assert.equal((await action(payload({ action: "create" }, 0), "https://untrusted.invalid")).status, 403);
+    assert.equal((await action(payload({ action: "pay", amount: "-1" }, 0), origin)).status, 400);
     assert.equal((await action("x".repeat(4097), origin)).status, 413);
     assert.equal((await action("{", origin)).status, 400);
-    const creation = action('{"action":"create"}', origin);
-    assert.equal((await action('{"action":"create"}', origin)).status, 409);
-    const created = await creation;
-    assert.equal(created.status, 200, await created.clone().text());
-    const funding = await action('{"action":"fund"}', origin);
+    const creation = await Promise.all([action(payload({ action: "create" }, 0), origin), action(payload({ action: "create" }, 0), origin)]);
+    assert.deepEqual(creation.map((response): number => response.status).sort(), [200, 409]);
+    const funding = await action(payload({ action: "fund" }, 1), origin);
     assert.equal(funding.status, 200, await funding.clone().text());
     const funded = snapshotSchema.parse(await funding.json());
     assert.notEqual(funded.vault, null);
@@ -236,20 +239,26 @@ test("native console transfers, enforces its grant and rejects unsafe requests",
     const fundingActivity = funded.activity.find((entry): boolean => entry.action === "stand.forward_deposit");
     assert.notEqual(fundingActivity, undefined);
     verifyFunding(decodeCall(await readFile(path.join(stand.evidenceDirectory, fundingActivity!.file), "utf8")), funded.vault!.address);
-    const payment = await action('{"action":"pay","amount":"10"}', origin);
+    const submission = payload({ action: "pay", amount: "10" }, 2);
+    const payment = await action(submission, origin);
     assert.equal(payment.status, 200, await payment.clone().text());
-    const paid = snapshotSchema.parse(await (await fetch(`${origin}/api/snapshot`)).json());
+    assert.equal((await action(submission, origin)).status, 409);
+    const paid = localSnapshotSchema.parse(await (await fetch(`${origin}/api/snapshot`)).json());
+    assert.equal(paid.revision, 3);
+    assert.equal(paid.lastRequestId, localActionSchema.parse(JSON.parse(submission)).requestId);
+    assert.equal(paid.busy, false);
     assert.equal(paid.vault?.spent, "15");
     assert.equal(paid.delivery.received, "10");
     assert.equal(paid.delivery.count, "1");
     assert.notEqual(paid.balance?.shells, null);
-    const rejection = await action('{"action":"pay","amount":"986"}', origin);
+    const rejection = await action(payload({ action: "pay", amount: "986" }, 3), origin);
     assert.equal(rejection.status, 200);
     const rejected = snapshotSchema.parse(await rejection.json());
     assert.equal(rejected.activity.at(-2)?.statusCode, 1024);
     assert.equal(rejected.vault?.spent, "15");
-    for (const body of ['{"action":"revoke"}', '{"action":"pay","amount":"1"}', '{"action":"withdraw","amount":"7"}']) {
-      const response = await action(body, origin);
+    const recovery: Action[] = [{ action: "revoke" }, { action: "pay", amount: "1" }, { action: "withdraw", amount: "7" }];
+    for (const [index, operation] of recovery.entries()) {
+      const response = await action(payload(operation, 4 + index), origin);
       assert.equal(response.status, 200, await response.clone().text());
     }
     const final = snapshotSchema.parse(await (await fetch(`${origin}/api/snapshot`)).json());
@@ -276,7 +285,7 @@ test("native console transfers, enforces its grant and rejects unsafe requests",
     await writeFile(path.join(stand.evidenceDirectory, "console-replay.json"), replay.stdout, { flag: "wx", mode: 0o600 });
     assert.deepEqual(journal.parse(JSON.parse(replay.stdout)), journal.parse(JSON.parse(inspection.stdout)),
       "the HTTP-driven journey must replay the same populated account/registry roots, fees and accepted inputs");
-    assert.equal((await action('{"action":"create"}', origin)).status, 409);
+    assert.equal((await action(payload({ action: "create" }, 7), origin)).status, 409);
     assert.equal(await hostStatus(`${origin}/api/snapshot`, "untrusted.invalid"), 403);
     console.log(JSON.stringify({ event: "native_console_verified", directory: stand.evidenceDirectory }));
   } finally {

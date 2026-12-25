@@ -82,7 +82,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             root,
             "canonical_message",
             name,
-            &external_input(key, 7, method, &body, &state, time, 100, 0, 0),
+            &external_input(
+                key,
+                7,
+                method,
+                &body,
+                &state,
+                time,
+                TestFunds {
+                    balance_shells: 100,
+                    value_main: 0,
+                    incoming_shells: 0,
+                },
+            ),
         )?;
     }
     Ok(())

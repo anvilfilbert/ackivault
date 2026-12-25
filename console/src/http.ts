@@ -1,7 +1,8 @@
 import { readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { ZodError } from "zod";
-import { actionSchema, RequestError, snapshotSchema, type Snapshot } from "./model.js";
+import { localActionSchema, localSnapshotSchema, type LocalSnapshot } from "./local-model.js";
+import { amountValue, RequestError, snapshotSchema, type Snapshot } from "./model.js";
 import type { LocalStand } from "./stand.js";
 
 type Handler = (request: IncomingMessage, response: ServerResponse) => Promise<void>;
@@ -65,9 +66,30 @@ export async function body(request: IncomingMessage): Promise<string> {
 }
 
 export function createLiveServer(stand: LocalStand): Server {
+  let revision = 0;
+  let busy = false;
+  let lastRequestId: string | null = null;
+  function snapshot(): LocalSnapshot {
+    const view = stand.snapshot();
+    return localSnapshotSchema.parse({ ...view, runId: stand.runId, revision, busy, lastRequestId,
+      availableActions: busy ? [] : view.availableActions });
+  }
   return serverWithRoutes(new Map<string, Handler>([
-    ["GET /api/snapshot", async (_request, response): Promise<void> => { json(response, 200, stand.snapshot()); }],
-    ["POST /api/action", async (request, response): Promise<void> => { const action = actionSchema.parse(JSON.parse(await body(request))); json(response, 200, await stand.execute(action)); }],
+    ["GET /api/snapshot", async (_request, response): Promise<void> => { json(response, 200, snapshot()); }],
+    ["POST /api/action", async (request, response): Promise<void> => {
+      const submitted = localActionSchema.parse(JSON.parse(await body(request)));
+      const { action } = submitted;
+      if (action.action === "pay" || action.action === "withdraw") amountValue(action.amount);
+      if (submitted.runId !== stand.runId) throw new RequestError(409, "Local stand restarted. Reload to start a new session.");
+      if (submitted.revision !== revision) throw new RequestError(409, "Stale local view. Refresh without repeating the action.");
+      if (busy || !stand.snapshot().availableActions.includes(action.action)) throw new RequestError(409, "Action unavailable. Refresh the recorded view.");
+      if (revision === Number.MAX_SAFE_INTEGER) throw new RequestError(409, "Local revision limit reached. Start a fresh session.");
+      // Reserve the revision before yielding, even if the HTTP connection closes mid-action.
+      revision++; busy = true; lastRequestId = submitted.requestId;
+      try { await stand.execute(action); }
+      finally { busy = false; }
+      json(response, 200, snapshot());
+    }],
   ]));
 }
 

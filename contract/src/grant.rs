@@ -12,7 +12,7 @@ pub struct Payment {
 
 pub fn pay(
     state: &VaultState,
-    caller: [u8; 32],
+    caller: crate::protocol::AgentId,
     nonce: u64,
     index: u8,
     amount: u128,

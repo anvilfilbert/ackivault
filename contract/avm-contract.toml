@@ -134,7 +134,7 @@ message = "owner key is zero"
 [[abi.errors]]
 status_code = 1003
 name = "invalid_agent_key"
-message = "agent key is zero"
+message = "agent key must be nonzero and distinct from the owner key"
 
 [[abi.errors]]
 status_code = 1004

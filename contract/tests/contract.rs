@@ -9,6 +9,12 @@ use avm_contract_sdk::{
 mod support;
 use support::*;
 
+const TEST_FUNDS: TestFunds = TestFunds {
+    balance_shells: 100,
+    value_main: 0,
+    incoming_shells: 0,
+};
+
 fn process(bytes: &[u8]) -> MessageOutput {
     let input = decode_message_input(bytes).expect("canonical fixture");
     AckiVault::process_message(input)
@@ -31,9 +37,7 @@ fn funded_spent_grant_keeps_its_cap_and_rejects_active_owner_withdrawal() {
         &pay_args(95),
         &vault_state(),
         99,
-        100,
-        0,
-        0,
+        TEST_FUNDS,
     ));
     assert_eq!(payment.status_code, 0);
     let Some(StateUpdate::FullReplace(spent)) = payment.state_update else {
@@ -52,9 +56,7 @@ fn funded_spent_grant_keeps_its_cap_and_rejects_active_owner_withdrawal() {
         &pay_args(1),
         &spent,
         99,
-        100,
-        0,
-        0,
+        TEST_FUNDS,
     ));
     assert_eq!(payment.status_code, 1024);
     assert_effect_free(payment);
@@ -65,9 +67,7 @@ fn funded_spent_grant_keeps_its_cap_and_rejects_active_owner_withdrawal() {
         &withdraw_args(),
         &spent,
         99,
-        100,
-        0,
-        0,
+        TEST_FUNDS,
     ));
     assert_eq!(recovery.status_code, 1019);
     assert_effect_free(recovery);
@@ -78,9 +78,7 @@ fn funded_spent_grant_keeps_its_cap_and_rejects_active_owner_withdrawal() {
         &withdraw_args(),
         &spent,
         100,
-        100,
-        0,
-        0,
+        TEST_FUNDS,
     ));
     assert_eq!(expired.status_code, 0);
     let Some(StateUpdate::FullReplace(recovered)) = expired.state_update else {
@@ -103,9 +101,7 @@ fn malformed_state_cannot_produce_any_effects_even_for_deposits() {
             &pay_args(1),
             &state[..length],
             99,
-            100,
-            0,
-            0,
+            TEST_FUNDS,
         )));
         assert_effect_free(process(&internal_input(
             DEPOSIT_METHOD_ID,
@@ -127,9 +123,11 @@ fn owner_inspection_reports_balance_and_only_advances_owner_nonce() {
         &[],
         &original,
         99,
-        1234,
-        0,
-        0,
+        TestFunds {
+            balance_shells: 1234,
+            value_main: 0,
+            incoming_shells: 0,
+        },
     ));
     assert_eq!(output.status_code, 0);
     let Some(StateUpdate::FullReplace(bytes)) = output.state_update else {
@@ -164,9 +162,11 @@ fn owner_inspection_reports_balance_and_only_advances_owner_nonce() {
             body,
             &bytes,
             99,
-            1234,
-            0,
-            0,
+            TestFunds {
+                balance_shells: 1234,
+                value_main: 0,
+                incoming_shells: 0,
+            },
         ));
         assert_eq!(rejected.status_code, status);
         assert_effect_free(rejected);
@@ -178,9 +178,11 @@ fn owner_inspection_reports_balance_and_only_advances_owner_nonce() {
         &[],
         &bytes,
         99,
-        1234,
-        0,
-        0,
+        TestFunds {
+            balance_shells: 1234,
+            value_main: 0,
+            incoming_shells: 0,
+        },
     ));
     assert_eq!(revoked.status_code, 0);
 }
@@ -272,9 +274,7 @@ fn agent_payment_dispatches_only_shell_to_immutable_recipient() {
         &pay_args(10),
         &vault_state(),
         99,
-        100,
-        0,
-        0,
+        TEST_FUNDS,
     );
     let output = process(&frame);
 
@@ -312,9 +312,7 @@ fn replayed_agent_nonce_is_effect_free_after_accepted_payment() {
         &pay_args(10),
         &vault_state(),
         99,
-        100,
-        0,
-        0,
+        TEST_FUNDS,
     ));
     assert_eq!(first.status_code, 0);
     let Some(StateUpdate::FullReplace(state)) = first.state_update else {
@@ -327,9 +325,7 @@ fn replayed_agent_nonce_is_effect_free_after_accepted_payment() {
         &pay_args(10),
         &state,
         99,
-        100,
-        0,
-        0,
+        TEST_FUNDS,
     ));
     assert_eq!(replay.status_code, 1014);
     assert_effect_free(replay);
@@ -345,9 +341,7 @@ fn rejected_messages_have_no_state_or_outbound_effects() {
         &pay_args(10),
         &state,
         99,
-        100,
-        0,
-        0,
+        TEST_FUNDS,
     )));
     assert_effect_free(process(&external_input(
         [2; 32],
@@ -356,9 +350,11 @@ fn rejected_messages_have_no_state_or_outbound_effects() {
         &pay_args(10),
         &state,
         99,
-        100,
-        1,
-        0,
+        TestFunds {
+            balance_shells: 100,
+            value_main: 1,
+            incoming_shells: 0,
+        },
     )));
     assert_effect_free(process(&external_input(
         [2; 32],
@@ -367,9 +363,11 @@ fn rejected_messages_have_no_state_or_outbound_effects() {
         &pay_args(10),
         &state,
         99,
-        100,
-        0,
-        1,
+        TestFunds {
+            balance_shells: 100,
+            value_main: 0,
+            incoming_shells: 1,
+        },
     )));
     assert_effect_free(process(&external_input(
         [2; 32],
@@ -378,9 +376,7 @@ fn rejected_messages_have_no_state_or_outbound_effects() {
         &[0],
         &state,
         99,
-        100,
-        0,
-        0,
+        TEST_FUNDS,
     )));
     assert_effect_free(process(&internal_input(
         PAY_METHOD_ID,
@@ -396,9 +392,7 @@ fn rejected_messages_have_no_state_or_outbound_effects() {
         &[],
         &state,
         99,
-        100,
-        0,
-        0,
+        TEST_FUNDS,
     )));
     assert_effect_free(process(&internal_input(
         DEPOSIT_METHOD_ID,
@@ -418,9 +412,7 @@ fn owner_revoke_and_withdraw_dispatch_without_changing_agent_spent() {
         &[],
         &vault_state(),
         99,
-        100,
-        0,
-        0,
+        TEST_FUNDS,
     );
     let revoke_output = process(&revoke_frame);
     assert_eq!(revoke_output.status_code, 0);
@@ -435,9 +427,7 @@ fn owner_revoke_and_withdraw_dispatch_without_changing_agent_spent() {
         &pay_args(10),
         &revoked_bytes,
         99,
-        100,
-        0,
-        0,
+        TEST_FUNDS,
     )));
 
     let withdrawal = external_input(
@@ -447,9 +437,7 @@ fn owner_revoke_and_withdraw_dispatch_without_changing_agent_spent() {
         &withdraw_args(),
         &revoked_bytes,
         99,
-        100,
-        0,
-        0,
+        TEST_FUNDS,
     );
     let output = process(&withdrawal);
     assert_eq!(output.status_code, 0);

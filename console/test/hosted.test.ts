@@ -2,14 +2,17 @@ import assert from "node:assert/strict";
 import { createServer, request } from "node:http";
 import { setTimeout } from "node:timers/promises";
 import test from "node:test";
+import { z } from "zod";
 import { AccessVerifier, authorizeHostedRequest } from "../src/access.js";
 import { loadHostedConfig } from "../src/hosted-config.js";
 import { accessConfig, startAccessFixture, testHostedConfig, userClaims } from "./access-fixture.js";
-import { mkdtemp, readdir } from "node:fs/promises";
+import { mkdtemp, readdir, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createHostedServer } from "../src/hosted-http.js";
 import { hostedSnapshotSchema } from "../src/hosted-model.js";
+import { EvidenceJournal } from "../src/journal.js";
+import { runNativeCommand } from "../src/operations.js";
 import { LocalStand } from "../src/stand.js";
 import { listen } from "../src/http.js";
 import { unstartedStandConfig } from "./stand-config.js";
@@ -150,4 +153,26 @@ test("guards_run_and_revision_before_native_work and safe_errors_cover_http_and_
     assert.deepEqual(halted.snapshot.availableActions, []);
     assert.equal((await hostedRequest(port, token, config.origin, "POST", JSON.stringify({ runId: "first-run", revision: 1, action: { action: "create" } }))).status, 409);
   } finally { await closeServer(server); await fixture.close(); }
+});
+
+test("a failed native launch retains only allowlisted intent fields and labels missing output", async (): Promise<void> => {
+  const stateParent = await mkdtemp(path.join(tmpdir(), "ackivault-intent-"));
+  const directory = await mkdtemp(path.join(stateParent, "session-"));
+  const absent = path.join(directory, "missing-sdk");
+  const config = unstartedStandConfig({ sdkRoot: absent, stateParent, vaultArtifacts: absent, receiptArtifacts: absent });
+  const journal = new EvidenceJournal(directory, config.evidence);
+  const operationId = "b67a4df5-4d9e-4aab-aa34-55ffed21ae7d";
+  const invocation = {
+    command: "call", method: "ackivault.withdraw", identity: "package-owner",
+    operation: { operationId, request: { action: "withdraw", amount: "27" } },
+    args: ["--args-json", "sensitive", "--address", absent], directory, deadlineAtMs: performance.now() + 10000,
+    sequence: 1, writerLockFd: null,
+  } as const;
+  await assert.rejects(runNativeCommand(invocation, config.paths, config.execution, journal), /process launch failed/);
+  z.strictObject({ operationId: z.literal(operationId), action: z.literal("withdraw"), amount: z.literal("27"),
+    role: z.literal("owner"), command: z.literal("call"), method: z.literal("ackivault.withdraw"),
+    identity: z.literal("package-owner"), sequence: z.literal(1), startedAt: z.iso.datetime() })
+    .parse(JSON.parse(await readFile(path.join(directory, "0001-call.intent.json"), "utf8")));
+  z.object({ operationId: z.literal(operationId), incompleteReason: z.literal("PROCESS_LAUNCH") })
+    .parse(JSON.parse(await readFile(path.join(directory, "0001-call.result.json"), "utf8")));
 });

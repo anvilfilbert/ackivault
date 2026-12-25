@@ -86,3 +86,9 @@ test("a zero expiry cannot be presented as a canonical vault", async (): Promise
   corrupted.fill(0, 65, 69);
   assert.throws(() => decodeVault(corrupted.toString("hex")), /expiry|invariants/);
 });
+
+test("the viewer rejects a single key in both vault roles", async (): Promise<void> => {
+  const state = Buffer.from(decodeCall(await receipt("pay")).raw_state, "hex");
+  state.copyWithin(33, 1, 33);
+  assert.throws(() => decodeVault(state.toString("hex")), ReceiptError);
+});

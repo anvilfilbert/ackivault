@@ -43,7 +43,7 @@ not a network gateway or part of the contract's authorization boundary.
 
 Initialization requires a signed external caller. That caller's public key
 becomes the owner key. The initialization arguments contain one nonzero agent
-key, a future expiry expressed as AVM block time, a positive `u128` cap in
+key distinct from the owner key, a future expiry expressed as AVM block time, a positive `u128` cap in
 SHELL units, and one to four distinct recipient entries. Each entry fixes an
 exact `(dapp_id, account_id)`, recipient method ID, and outbound
 `fuel_fee_shells` reserve. Invalid or duplicate entries reject initialization.

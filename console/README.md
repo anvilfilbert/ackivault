@@ -25,7 +25,9 @@ The live entrypoint additionally requires `ACKIVAULT_RELEASE_MANIFEST`, identify
 
 Fund requires the pinned stand's acceptance event from the expected vault for exactly 100 units; missing or mismatched acceptance halts the session. Pay sends the entered amount plus a fixed 5-unit reserve. Revoke permanently disables agent payments. Withdraw is owner-only and sends recovery funds to the test recipient after revocation or expiry. Transfer delivery is confirmed by reading recipient state. Sample balance uses the owner-only `ackivault.inspect` method, which advances the owner nonce and emits the runtime-visible balance; execution fees may subsequently change it. Refresh reads only the cached view.
 
-Every CLI invocation is preserved as JSON in the fresh session directory. Pay, Revoke and Withdraw rejections remain normal receipts with their specific executor status. An unexpected stand failure or unverified funding outcome halts the session; review its receipts before restarting. Signed operations are not automatically retried, and overlapping requests are rejected. The server owns only stand-generated test identities; it accepts no wallet import, arbitrary destination or network endpoint.
+The local browser submits the run ID, view revision, a unique request ID and the action. An admitted action consumes the revision before the stand runs. If the reply is lost, use **Refresh cached view**. The browser retains the pending request in tab storage, locks actions while the result is uncertain and checks the recorded operation without resending it. A stale submission cannot spend twice against the same revision.
+
+Every CLI invocation is preserved as JSON in the fresh session directory. Before launch the journal records an operation ID, action, role, amount and command. Call records also include the method and stand identity. The same operation ID links follow-up steps and their results. A missing result or an incomplete result requires manual inspection. Pay, Revoke and Withdraw rejections remain normal receipts with their specific executor status. An unexpected stand failure or unverified funding outcome halts the session; review its receipts before restarting. Signed operations are not automatically retried, and overlapping requests are rejected. The server owns only stand-generated test identities; it accepts no wallet import, arbitrary destination or network endpoint.
 
 ## Evidence viewer
 
@@ -39,7 +41,7 @@ npm run evidence -- \
   4317
 ```
 
-Supply the actual 40-character source commit and corresponding run URL. The viewer labels the data as saved CI evidence and has no mutation route. It shows the fixed journey's final state, not a live balance. No balance is invented when the journey did not capture one. The ledger uses the fixed journey's simulated block times, not wall-clock times or inferred receipt timestamps.
+Supply the actual 40-character source commit and corresponding run URL. The viewer checks nine ordered calls, distinct message IDs, expected methods and outcomes, event origins, vault transitions and recipient totals. These checks establish internal consistency only. Verify the artifact source separately because the commit and URL are supplied by the operator. The viewer labels the data as saved CI evidence and has no mutation route. It shows the fixed journey's final state, not a live balance. No balance is invented when the journey did not capture one. The ledger uses the fixed journey's simulated block times, not wall-clock times or inferred receipt timestamps.
 
 ## Private hosted laboratory
 
