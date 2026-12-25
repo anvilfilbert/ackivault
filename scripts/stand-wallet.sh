@@ -10,6 +10,7 @@ mkdir -p "$(dirname "$work")"
 mkdir "$work"
 jq -e '.sdk_commit == "da280e8cb8c6ddebbba7b74f8bd3910403a9a6fc" and .bundle_version == "0.7.7"' "$sdk/BUILD-MANIFEST.json" >/dev/null
 "$sdk/bin/avm-contract-build" build --manifest-path "$wallet/Cargo.toml"
+"$sdk/bin/avm-contract-build" build --manifest-path avm07/receipt/Cargo.toml --for-testing
 "$sdk/bin/avm-contract-build" build --manifest-path avm07/Cargo.toml --for-testing
 
 run() {
@@ -49,7 +50,14 @@ pay() {
 }
 
 vault_state() { run inspect --account "$vault" | jq -er '.raw_state | select(length == 1010)'; }
-received() { run inspect --account "$recipient" | jq -er '.balances["2"] | tonumber'; }
+expect_delivery() {
+  local observed
+  observed="$(run inspect --account "$recipient" | jq -er '.raw_state')"
+  if [[ "$observed" != "$(le "$1" 16)$(le "$2" 8)" ]]; then
+    echo "Expected $1 SHELL in $2 deliveries. Observed recipient state $observed" >&2
+    exit 1
+  fi
+}
 
 run init --dapp-id "$(printf '22%.0s' {1..32})" > "$work/init.json"
 owner="$(jq -er .identities.developer "$work/init.json")"
@@ -57,17 +65,15 @@ user="$(jq -er .identities.user "$work/init.json")"
 [[ "$owner" != "$user" ]]
 agent="$(deploy 01 "$user" null --wasm "$wallet/target/avm/contract.wasm" \
   --acab "$wallet/target/avm/contract.acab" --descriptor "$wallet/target/avm/contract.descriptor")"
-run inspect > "$work/wallet.json"
-pkg="$(jq -er '.registry_entries[] | select(.key | startswith("01")) | .key[2:]' "$work/wallet.json")"
-code="$(jq -er '.prepared_selection_ids[0]' "$work/wallet.json")"
-recipient="$(deploy 02 "$owner" null --package-id "$pkg" --selected-code-id "$code")"
-destination="${recipient/:/}$(le 0x545c8dab459b5349 8)$(le 1000 16)"
+recipient="$(deploy 02 "$owner" null --wasm avm07/receipt/target/avm/contract.wasm \
+  --acab avm07/receipt/target/avm/contract.acab --descriptor avm07/receipt/target/avm/contract.descriptor)"
+destination="${recipient/:/}$(le 0xe940cf114abdd07a 8)$(le 1000 16)"
 init="${agent/:/}$(le 1800003600 4)$(le 3000 16)01$destination$(printf '%0528d' 0)"
 vault="$(deploy 03 "$owner" "\"0x$init\"" --wasm avm07/target/avm/contract.wasm \
   --acab avm07/target/avm/contract.acab --descriptor avm07/target/avm/contract.descriptor)"
 initial="$(vault_state)"
 [[ "${initial:0:194}" == "02$owner${agent/:/}" ]]
-before="$(received)"
+expect_delivery 0 0
 if run call --address "$vault" --identity user --method ackivault.revoke --args-json null \
   --extra-currencies '' --block-time 1800000005 --created-at 1800000005 --expire-at 1800003600 \
   --fuel-fee-shells 100000 > "$work/foreign.json"; then
@@ -78,18 +84,20 @@ jq -e '.error | contains("AccountKeyNotAllowed")' "$work/foreign.json" >/dev/nul
 [[ "$(vault_state)" == "$initial" ]]
 pay 1800000010 1 10
 paid="$(vault_state)"
-[[ "${paid:234:32}" == "$(le 1010 16)" && "$(received)" == "$((before+10))" ]]
+[[ "${paid:234:32}" == "$(le 1010 16)" ]] || { echo "Expected 1010 spent, observed little-endian ${paid:234:32}" >&2; exit 1; }
+expect_delivery 10 1
 pay 1800000020 1 10
 [[ "$(vault_state)" == "$paid" ]]
 pay 1800000030 2 991
-[[ "$(vault_state)" == "$paid" && "$(received)" == "$((before+10))" ]]
+[[ "$(vault_state)" == "$paid" ]]
+expect_delivery 10 1
 call 1800000040 "$vault" developer ackivault.revoke null
 revoked="$(vault_state)"
 [[ "${revoked:266:2}" == 01 ]]
 pay 1800000050 2 1
 [[ "$(vault_state)" == "$revoked" ]]
 call 1800000060 "$vault" developer ackivault.withdraw "\"0x$destination$(le 7 16)\""
-[[ "$(received)" == "$((before+17))" ]]
+expect_delivery 17 2
 run inspect > "$work/final.json"
 run replay > "$work/replay.json"
 jq -e --slurpfile final "$work/final.json" '.status == "ok" and

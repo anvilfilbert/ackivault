@@ -13,3 +13,4 @@
 .env.*
 !.env.example
 /avm07/target/
+/avm07/receipt/target/
