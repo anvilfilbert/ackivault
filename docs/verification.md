@@ -2,6 +2,18 @@
 
 The Phase 1 console demonstrates a bounded SHELL allowance for a separate agent key. The owner fixes the recipient contracts, expiry and cumulative cap, then can permanently revoke the grant and recover funds. The cap includes the payment and fixed outbound reserve; other protocol fees are not part of that allowance.
 
+## How the console checks delivery
+
+The [running stand](../console/src/stand.ts) and [saved viewer](../console/src/evidence-data.ts) use the same [receipt checks](../console/src/receipts.ts). For the single-recipient V1 demo, check three things before counting a payment or withdrawal.
+
+1. The successful executor output describes the expected recipient, amount, method and reserve.
+2. The [indexed events](../console/src/indexed-events.ts) identify the vault and recipient. Dispatch must match the amount and destination. Payment also records cumulative spend. Recipient acceptance must match the new total and count.
+3. A separate recipient snapshot shows exactly one more transfer and the expected increase. A payment can consume allowance even if delivery fails.
+
+The verifier checks the fixed SDK event layouts, including names, field encodings and lengths. Timing and transaction hash fields remain opaque. Funding needs a 100-unit acceptance from the vault. A successful revocation needs a matching owner nonce and no transfer. These checks establish consistency within the supplied evidence. They cannot authenticate an artifact’s origin.
+
+For browser recovery, run the [console checks](../console/README.md#checks). The browser tests submit the same amount from two tabs at one revision. Only one payment may reach the recipient. Refresh must restore the stale tab without a second payment. A separate lost-reply check matches the original request to its receipt.
+
 ## Wallet experiment
 
 The [SDK 0.7.7 owner rule](https://github.com/gosh-sh/avm-sdk/blob/da280e8cb8c6ddebbba7b74f8bd3910403a9a6fc/docs/owner-key-and-external-calls.md) restricts direct external calls. The [wallet guest](../avm07/src/protocol.rs) installs the deployment envelope’s owner ID at state offset 1. This can differ from the signer who deploys the code. Only the owner calls inspect, revoke and withdraw externally. The agent signs for its own wallet, which forwards a value-free internal payment request. The vault checks both source address components. Whoever controls that wallet can use the remaining grant, including after wallet key rotation. Use separate controllers and verify the wallet code before granting access. The vault cannot establish who controls a wallet from its address.
@@ -14,7 +26,7 @@ Run the guest checks from the repository root with Rustup:
 (cd avm07 && cargo fmt --check && cargo test --locked && cargo clippy --locked --all-targets -- -D warnings)
 ```
 
-The guest fixtures exercise decoded message metadata. Host admission and delivery require the separate [Linux workflow](../.github/workflows/avm07.yml). It pins the SDK source, archive and Rust 1.99.1 guest compiler, builds the upstream example wallet, and runs [the wallet journey](../scripts/stand-wallet.sh) on a new stand. The journey checks a foreign external call, a 10-unit payment with a 1,000-unit reserve against a 3,000-unit cap, replay and cap rejection, revocation, 7-unit recovery and journal replay. The guest tests check specific rejection codes. The native journey checks the vault state and the [recipient fixture](../avm07/receipt/src/lib.rs) for 10 units in one delivery and 17 units in two deliveries after recovery. It counts only the attached currency because [reserve credits and rent](https://github.com/gosh-sh/avm-sdk/blob/da280e8cb8c6ddebbba7b74f8bd3910403a9a6fc/docs/fuel-and-fees.md) can change the account balance separately. Check the workflow result for the exact revision under review.
+The guest fixtures exercise decoded message metadata. Host admission and delivery require the separate [Linux workflow](../.github/workflows/avm07.yml). It pins the SDK source, archive and Rust 1.99.1 guest compiler, builds the upstream example wallet, and runs [the wallet journey](../scripts/stand-wallet.sh) on a new stand. The journey checks a foreign external call, a 10-unit payment with a 1,000-unit reserve against a 3,000-unit cap, replay and cap rejection, revocation, 7-unit recovery and journal replay. The guest tests check specific rejection codes, a payment exactly at the cap and a state round trip with different DApp and account bytes. The native journey checks the vault state and the [recipient fixture](../avm07/receipt/src/lib.rs) for 10 units in one delivery and 17 units in two deliveries after recovery. It counts only the attached currency because [reserve credits and rent](https://github.com/gosh-sh/avm-sdk/blob/da280e8cb8c6ddebbba7b74f8bd3910403a9a6fc/docs/fuel-and-fees.md) can change the account balance separately. Check the workflow result for the exact revision under review.
 
 The builder uses [test-only memory settings](https://github.com/gosh-sh/avm-sdk/blob/da280e8cb8c6ddebbba7b74f8bd3910403a9a6fc/docs/contract-memory.md). No deployment memory measurements or network qualification are claimed. Never publish these test artifacts to a network.
 

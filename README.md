@@ -3,42 +3,23 @@
 [![Local AVM verification](https://github.com/anvilfilbert/ackivault/actions/workflows/stand-e2e.yml/badge.svg?branch=main)](https://github.com/anvilfilbert/ackivault/actions/workflows/stand-e2e.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-**Give an agent spending authority without giving it unrestricted control.**
+**How much can an agent spend before the vault says no?**
 
-AckiVault is an experimental Rust smart contract for the [Acki Nacki AVM](https://github.com/gosh-sh/avm-sdk). The owner funds a vault and gives a separate agent a bounded SHELL-spending grant:
+In the [local console](console/README.md), start with an allowance of 1,000 test units. Pay 10 and the vault counts 15 against the allowance because each payment includes a reserve of 5. Try 981 next. With only 985 left, the vault rejects the payment by one unit. Revoke the grant and even a payment of 1 will fail.
 
-- **Capped spending:** one cumulative allowance, including each payment's fixed outbound reserve.
-- **Fixed recipients:** up to four recipient contracts, selected at deployment.
-- **An expiry:** agent payments stop at the configured block time.
-- **Owner control:** permanent revocation and recovery after revocation or expiry.
+AckiVault is an experimental Rust contract for the [Acki Nacki AVM](https://github.com/gosh-sh/avm-sdk). The owner fixes the allowance, expiry and up to four recipients when the vault is created. The agent can spend only within those limits. The owner can revoke the grant permanently and recover funds after revocation or expiry.
 
-The [local web console](console/README.md) exposes the test flow: create, fund, pay, inspect, revoke and withdraw. It shows allowance usage, expiry, recipients and accepted/rejected execution receipts. A separate read-only viewer displays saved CI evidence on hosts that cannot run the native stand.
+**Phase 1 is complete. The hosted lab is offline.** You can run the test journey on Linux or inspect [saved receipts](console/README.md#evidence-viewer) on a Mac. The console uses test identities and local funds. There is no network deployment or independent security audit. Keep real keys and funds out of the lab.
 
-This is an open-source learning and reference example for AVM contract authors and agent developers, not a hosted custody service or a DEX.DO connector. Use the source, tests and receipts to explore bounded spending and failure handling; the example does not purchase inference or manage a customer's network wallet.
+## Phase 2 remains open
 
-**Phase 1 is complete. The hosted lab is offline and Phase 2 remains paused.** [Previous Linux results](docs/verification.md#private-console-qualification) apply only to the cited revisions. This experimental code has no independent audit or network deployment. No console entrypoint connects to Shellnet or Mainnet. No real keys, funded network accounts or network deployment configuration belong in this repository. Do not deposit real funds.
-
-## The bigger idea: several sellers, one API
-
-Buying access to several AI models should not mean maintaining a separate application connection for every seller. The future integration concept is **one API address for an IDE or agent, with multiple purchased inference streams behind it**:
-
-```text
-Seller A / purchased model stream A ─┐
-Seller B / purchased model stream B ─┼─ AckiVault routing API ─ IDE or agent
-Seller C / purchased model stream C ─┘       selected per request
-```
-
-The user would connect their tool once, then choose the model or purchased stream through a request parameter or interface option. A request for stream A goes to its approved connection; a later request for stream B uses the same API address but a different connection. Responses remain separate—this does not blend models, merge answers or silently substitute another seller.
-
-The intended benefit is less connection management: one place to see purchased capacity, usage, spending limits and connection status instead of juggling several seller endpoints. Sellers could reach buyers through the tools they already use. DEX.DO would remain the marketplace for model access, matching and settlement; AckiVault would be the convenience and control layer around it, not a second exchange.
-
-**This routing API is an untested, paused concept, not implemented functionality or an active customer-service launch.** Today's repository demonstrates bounded spending and receipt verification only. The experimental AVM vault is not a verified replacement for DEX.DO's own wallet, escrow or PrivateNote flow. The [Phase 2 research checkpoint](docs/phase2-research.md) records source observations, unresolved key-authority questions and the missing end-to-end tests. No integration or launch is promised.
+Could an IDE use several models a buyer already paid for without handing over a wallet key? The [research notes](docs/phase2-research.md) explain what DEX.DO already offers and which questions still need testing. AckiVault does not buy inference, route requests or hold customer credentials.
 
 ## Start reviewing
 
 - [Verification guide](docs/verification.md): reproduce the journey and inspect its receipts.
 - [Native CI runs](https://github.com/anvilfilbert/ackivault/actions/workflows/stand-e2e.yml): Rust checks, clean rebuild comparison, recipient delivery and journal replay.
-- [Contract source](contract/src) and [behavior tests](contract/tests).
+- [Shared grant rules](shared/grant.rs), [key authorization](contract/src/protocol.rs), [wallet authorization](avm07/src/protocol.rs) and [behavior tests](contract/tests).
 - [Design and trust boundaries](docs/superpowers/specs/2026-10-12-ackivault-design.md).
 
 ## Choose a test environment
@@ -48,7 +29,7 @@ The intended benefit is less connection management: one place to see purchased c
 | [Phase 1 console and receipts](contract/) · SDK 0.2.0 | A separate external signing key, distinct from the owner | [Original stand and console](docs/verification.md#reproduce-the-evidence) |
 | [Wallet experiment](avm07/) · SDK 0.7.7 | An internal request from one fixed wallet address | [Guest tests and Linux stand](docs/verification.md#wallet-experiment) |
 
-The two builds share the spending rules. They use different message formats and incompatible state. Keep each stand, profile, receipt set and build together. The console only supports the first row.
+Both builds compile the [shared Rust modules](shared/) against their own SDK. Keep the entire checkout when building either target. Each uses a different message format and state layout. The web console reads V1 receipts only.
 
 ## Verify the Phase 1 console contract
 
@@ -70,7 +51,7 @@ A translated amd64 container on an ARM Mac does not establish native-stand compa
 
 ## Important boundaries
 
-The cap covers payment amounts and configured outbound reserves, not every protocol fee. Dispatch is not delivery: the integration journey checks recipient state. The AVM host remains responsible for cryptographic signature verification; Rust adapter tests do not prove that host boundary. See the design and verification guide for the full scope.
+A rejected call can still cost execution fees. The spending cap covers amounts and outbound reserves. The console checks the recipient’s state before reporting delivery. The AVM host verifies signatures. The [verification guide](docs/verification.md) explains what the tests can establish.
 
 ## License and security
 

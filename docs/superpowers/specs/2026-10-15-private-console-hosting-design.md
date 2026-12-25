@@ -2,11 +2,9 @@
 
 ## Status and purpose
 
-Approved written specification and implementation plan. Inline implementation with an independent final review is authorized. Nothing in this specification authorizes server access, account configuration, DNS changes, installation or deployment.
+The private lab is offline. This design covers one authenticated operator using the V1 local test stand. It grants no permission to install software, change DNS or deploy a contract.
 
-Make the existing AckiVault AVM demonstration available to one permitted person through a private browser console. Success means exercising the existing test grant remotely, with authenticated access, bounded native processes, honest results and retained evidence. It does not mean operating a customer service or connecting to a live blockchain.
-
-Source baseline: `093b77971e1d28cb111229eba338abbcf27b64b9`. The [local console design](2026-10-12-ackivault-console-design.md) defines the grant and test actions. The [verification guide](../../verification.md) remains authoritative for the pinned SDK, reproduction instructions and limitations. This specification adds hosting requirements; it does not replace those documents or claim that these controls already exist.
+The [local console design](2026-10-12-ackivault-console-design.md) describes the grant and actions. The [verification guide](../../verification.md) covers both SDK targets and explains what CI checks.
 
 ## Scope
 
@@ -57,7 +55,7 @@ Retain no-store responses, the existing restrictive CSP and text-only rendering 
 
 Every service start generates a new unpredictable run identifier. The initial page says that no grant has been created. Only the authenticated Create action initializes a new private stand directory. Browser reload, login renewal and snapshot refresh do not reset a running grant.
 
-Each action includes the run identifier and the snapshot's mutation revision. Admission requires the current values and no running operation. Consume the revision before invoking the stand, including for Inspect because it is a signed call. An already consumed revision cannot execute again, even if the first response was lost. Authentication/validation failures do not consume the revision. A new server process has a new run identifier, so delayed requests from an earlier process cannot act on its replacement.
+After authentication, the hosted and local servers use the same [admission rules](../../../console/src/admission.ts). Each action carries a run ID, a revision and a fresh request UUID. Admission records that UUID as the journal operation ID and consumes the revision before execution, even for Inspect. The server rejects a duplicate UUID even at a later revision. Authentication and validation failures consume no revision.
 
 The browser must not silently adopt a changed run identifier after an action failure. It reports that the server restarted and requires an explicit page reload before enabling new-session controls. A stale run/revision returns a conflict without invoking the stand. There is at most one grant per service run; creating another requires an intentional service restart, not a browser reset button.
 
@@ -79,7 +77,7 @@ On deadline expiry, stop admitting new work, terminate the owned child, escalate
 
 A native launch failure, nonzero unexpected exit, invalid/truncated receipt, failed receipt persistence, unverified funding or unverified delivery halts the session. The snapshot explicitly reports the failure, unavailable actions and any last verified balance as an older sample, not current truth. Contract rejections with complete valid receipts remain normal rejected results under the existing semantics.
 
-Never automatically repeat a signed operation, including Inspect. A browser/tunnel disconnect is not cancellation or proof that execution failed. The browser reports an unknown result and may fetch a read-only snapshot, but cannot replay the request. If the server finishes and verifies the result, the current snapshot can show that result; otherwise the session remains halted or running until resolved. Consumed revisions block duplicate transport submissions. A fresh test session does not resolve the previous session's uncertain outcome.
+A disconnect can happen after a payment succeeds. The browser never automatically repeats a signed action. A stale conflict names the rejected UUID only if the server has never admitted it in this run. A replay conflict carries no such assurance. The browser retains the pending request across reloads and checks the latest snapshot as described in [recovery steps](../../../console/README.md#when-a-reply-is-missing).
 
 On operator shutdown, stop admitting actions, allow an in-progress operation only within its remaining deadline, then apply the same termination and evidence rules. Do not manufacture a rollback or continue an old session after restarting.
 
