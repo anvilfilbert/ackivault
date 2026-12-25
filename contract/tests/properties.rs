@@ -109,6 +109,9 @@ fn states() -> impl Strategy<Value = VaultState> {
                 agent_nonce: agent_nonce.unwrap_or(0),
             },
         )
+        .prop_filter("distinct signing keys", |state| {
+            state.owner_key != state.agent_key
+        })
 }
 
 proptest! {

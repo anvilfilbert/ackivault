@@ -1,7 +1,7 @@
+use crate::protocol::{self, outbound};
 use avm_contract_sdk::{
-    encode_event_fields, Caller, CanonicalMessage, CurrencyAmount, EventField, EventIntent,
-    EventKind, EventValue, ExternalMessage, MessageInput, MessageOutput, OutboundIntent,
-    StateUpdate,
+    encode_event_fields, Caller, CanonicalMessage, EventField, EventIntent, EventKind, EventValue,
+    ExternalMessage, MessageInput, MessageOutput, StateUpdate,
 };
 
 use crate::abi::{
@@ -10,10 +10,10 @@ use crate::abi::{
     REVOKE_METHOD_ID, STATUS_EVENT_CLASS, WITHDRAW_METHOD_ID,
 };
 use crate::grant::{inspect, pay, revoke, withdraw, Payment};
-use crate::initialization::{deployment_args, initialize as initialize_state};
+use crate::initialization::initialize as initialize_state;
 use crate::state::{decode_state, encode_state, VaultError};
 
-const SHELL_CURRENCY_ID: u32 = 2;
+pub(crate) const SHELL_CURRENCY_ID: u32 = 2;
 
 pub(crate) fn initialize(input: MessageInput<'_>) -> MessageOutput {
     match initialize_result(input) {
@@ -23,20 +23,11 @@ pub(crate) fn initialize(input: MessageInput<'_>) -> MessageOutput {
 }
 
 fn initialize_result(input: MessageInput<'_>) -> Result<MessageOutput, VaultError> {
-    let (Caller::External(caller_key), CanonicalMessage::External(message)) =
-        (input.caller, input.message)
-    else {
-        return Err(VaultError::InvalidCallerType);
-    };
-    if !message.is_deploy() || !input.state.is_empty() {
+    if !input.message.is_deploy() || !input.state.is_empty() {
         return Err(VaultError::InvalidArguments);
     }
-    require_signature(&message, caller_key)?;
-    if message.value_main != 0 || !message.extra.is_empty() {
-        return Err(VaultError::InvalidIncomingValue);
-    }
-    let args = deployment_args(message.body)?;
-    let state = initialize_state(caller_key, args, input.context.block_time)?;
+    let (owner, args) = protocol::deployment(input)?;
+    let state = initialize_state(owner, args, input.context.block_time)?;
     Ok(MessageOutput::success(StateUpdate::FullReplace(
         encode_state(&state)?,
     )))
@@ -80,7 +71,7 @@ fn accept_deposit(input: MessageInput<'_>) -> Result<MessageOutput, VaultError> 
     let Some(currency) = extra.next() else {
         return Err(VaultError::InvalidIncomingValue);
     };
-    if message.value_main != 0
+    if !protocol::deposit_shape(message)
         || currency.currency_id != SHELL_CURRENCY_ID
         || currency.amount == 0
         || extra.next().is_some()
@@ -103,20 +94,20 @@ fn dispatch_payment(
     input: MessageInput<'_>,
     state: &crate::state::VaultState,
 ) -> Result<MessageOutput, VaultError> {
-    let message = signed_external(input)?;
-    if message.body.len() != 17 {
+    let (agent, nonce, body) = protocol::payment(input)?;
+    if body.len() != 17 {
         return Err(VaultError::InvalidArguments);
     }
     let amount = u128::from_le_bytes(
-        message.body[1..17]
+        body[1..17]
             .try_into()
             .map_err(|_| VaultError::InvalidArguments)?,
     );
     let (next, payment) = pay(
         state,
-        message.pubkey,
-        message.nonce,
-        message.body[0],
+        agent,
+        nonce,
+        body[0],
         amount,
         shell_balance(input),
         input.context.block_time,
@@ -247,14 +238,14 @@ fn dispatch_withdrawal(
     Ok(output)
 }
 
-fn signed_external(input: MessageInput<'_>) -> Result<ExternalMessage<'_>, VaultError> {
+pub(crate) fn signed_external(input: MessageInput<'_>) -> Result<ExternalMessage<'_>, VaultError> {
     let (Caller::External(caller_key), CanonicalMessage::External(message)) =
         (input.caller, input.message)
     else {
         return Err(VaultError::InvalidCallerType);
     };
     require_signature(&message, caller_key)?;
-    if message.value_main != 0 || !message.extra.is_empty() {
+    if protocol::external_value(message) {
         return Err(VaultError::InvalidIncomingValue);
     }
     Ok(message)
@@ -280,21 +271,6 @@ fn shell_balance(input: MessageInput<'_>) -> u128 {
         .iter()
         .find(|currency| currency.currency_id == SHELL_CURRENCY_ID)
         .map_or(0, |currency| currency.amount)
-}
-
-fn outbound(payment: Payment) -> OutboundIntent {
-    OutboundIntent {
-        input_index: 0,
-        destination: payment.destination,
-        value_main: 0,
-        fuel_fee_shells: payment.reserve_shells,
-        extra: vec![CurrencyAmount {
-            currency_id: SHELL_CURRENCY_ID,
-            amount: payment.amount_shells,
-        }],
-        method_id: payment.method_id,
-        body: Vec::new(),
-    }
 }
 
 fn event(class: u64, name: &str, fields: &[EventField]) -> Result<EventIntent, VaultError> {

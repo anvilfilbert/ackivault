@@ -59,7 +59,7 @@ export function decodeVault(hex: string): Vault {
   const spent = integer(state, 85, 16);
   const count = state[120];
   if (count === undefined || count < 1 || count > 4 || cap === 0n || spent > cap || state.readUInt32LE(65) === 0 ||
-      /^0+$/.test(owner) || /^0+$/.test(agent) ||
+      /^0+$/.test(owner) || /^0+$/.test(agent) || owner === agent ||
       ![0, 1].includes(state[101]!) || ![0, 1].includes(state[102]!) || ![0, 1].includes(state[111]!)) {
     throw new ReceiptError("Vault state violates key, cap, flag or recipient-count invariants");
   }

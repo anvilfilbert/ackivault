@@ -3,6 +3,20 @@ import { chmod, lstat, readFile, readdir, statfs, writeFile } from "node:fs/prom
 import path from "node:path";
 import { z } from "zod";
 import { evidenceLimitsSchema, type EvidenceLimits, type StandPaths } from "./hosted-config.js";
+import { actionSchema, type Action } from "./model.js";
+
+export const FUND_AMOUNT = "100";
+const roles = { create: "owner", fund: "fixture", pay: "agent", revoke: "owner", inspect: "owner", withdraw: "owner" } as const satisfies Record<Action["action"], string>;
+const stepSchema = z.discriminatedUnion("command", [
+  z.object({ command: z.enum(["init", "deploy", "fund-user"]) }),
+  z.object({ command: z.literal("call"), identity: z.enum(["user", "package-owner"]),
+    method: z.enum(["stand.forward_deposit", "stand.snapshot", "ackivault.inspect", "ackivault.pay", "ackivault.revoke", "ackivault.withdraw"]) }),
+]);
+export type NativeStep = z.infer<typeof stepSchema>;
+export type NativeCall = Extract<NativeStep, { command: "call" }>;
+const intentSchema = stepSchema.and(z.object({ sequence: z.int().positive(), operation: z.object({ operationId: z.uuid(), request: actionSchema }) }));
+export type JournalIntent = z.infer<typeof intentSchema>;
+type IncompleteReason = "ACTION_TIMEOUT" | "OUTPUT_LIMIT" | "PROCESS_LAUNCH" | "SIGNAL" | "INVALID_JSON" | "DEADLINE_BEFORE_LAUNCH";
 
 const digestSchema = z.string().regex(/^[0-9a-f]{64}$/);
 export const provenanceSchema = z.object({
@@ -78,13 +92,19 @@ export class EvidenceJournal {
     if (!Number.isSafeInteger(sequence) || sequence < 1 || sequence > 9999 || !/^[a-z-]+$/.test(command)) throw new StorageError("Invalid native evidence sequence or command", null);
     return `${String(sequence).padStart(4, "0")}-${command}`;
   }
-  async recordIntent(sequence: number, command: string): Promise<void> {
-    await this.append(`${this.basename(sequence, command)}.intent.json`, JSON.stringify({ command, sequence, startedAt: new Date().toISOString() }));
+  async recordIntent(intent: JournalIntent): Promise<void> {
+    // Only persist allowlisted fields. The runner also holds private arguments and paths.
+    const { operation: { operationId, request }, sequence, ...step } = intentSchema.parse(intent);
+    // Role and amount describe the request, while method and identity identify each follow-up call.
+    const amount = request.action === "fund" ? FUND_AMOUNT : "amount" in request ? request.amount : null;
+    const data = { ...step, sequence, startedAt: new Date().toISOString(), operationId, action: request.action, amount, role: roles[request.action] };
+    await this.append(`${this.basename(sequence, step.command)}.intent.json`, JSON.stringify(data));
   }
-  async recordResult(sequence: number, command: string, stdout: string, stderr: string, code: number | null, signal: string | null): Promise<string> {
+  async recordResult(intent: JournalIntent, stdout: string, stderr: string, code: number | null, signal: string | null, incompleteReason: IncompleteReason | null): Promise<string> {
+    const { command, sequence, operation: { operationId } } = intent;
     const basename = this.basename(sequence, command);
     // Metadata is independent of receipt persistence; a failed receipt write must still halt.
-    await this.append(`${basename}.result.json`, JSON.stringify({ command, sequence, finishedAt: new Date().toISOString(), code, signal, stderr }));
+    await this.append(`${basename}.result.json`, JSON.stringify({ command, sequence, operationId, incompleteReason, finishedAt: new Date().toISOString(), code, signal, stderr }));
     await this.append(`${basename}.json`, stdout);
     const state = path.join(this.directory, "developer.state");
     try { await chmod(state, 0o600); }

@@ -35,6 +35,7 @@ fuzz_target!(|bytes: &[u8]| {
         };
         assert!(input.state.is_empty());
         assert_eq!(next.owner_key, key);
+        assert_ne!(next.owner_key, next.agent_key);
         assert_eq!(next.spent, 0);
         assert!(!next.revoked);
         assert!(output.outbound_intents.is_empty());

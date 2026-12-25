@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, stat } from "node:fs/promises";
 import { setTimeout } from "node:timers/promises";
 import path from "node:path";
@@ -5,7 +6,7 @@ import { z } from "zod";
 import { actionSchema, amountValue, RequestError, snapshotSchema, type Action, type Activity, type Snapshot } from "./model.js";
 import { addressSchema, decodeCall, decodeInspection, decodeRecipient, decodeVault, hashSchema, receiptSchema, verifyDelivery, verifyFunding, type Call } from "./receipts.js";
 import { executionLimitsSchema, evidenceLimitsSchema, standPathsSchema, type StandPaths, type ExecutionLimits, type EvidenceLimits } from "./hosted-config.js";
-import { EvidenceJournal, provenanceSchema, type StandProvenance } from "./journal.js";
+import { EvidenceJournal, FUND_AMOUNT, provenanceSchema, type JournalIntent, type NativeCall, type NativeStep, type StandProvenance } from "./journal.js";
 import { runNativeCommand, type CommandResult } from "./operations.js";
 
 export type StandConfig = { paths: StandPaths; execution: ExecutionLimits; evidence: EvidenceLimits; provenance: StandProvenance; runId: string; writerLockFd: 3 | null };
@@ -39,7 +40,7 @@ export class LocalStand {
   private readonly config: StandConfig;
   private session: Session | null = null;
   private view: Snapshot = { source: { kind: "live", commit: null, runUrl: null }, vault: null, balance: null, delivery: { received: "0", count: "0" }, activity: [], availableActions: ["create"], failure: null };
-  private busy = false;
+  private operation: JournalIntent["operation"] | null = null;
   private counter = 0;
   private blockTime = 0;
   private directory = "";
@@ -56,17 +57,17 @@ export class LocalStand {
   get evidenceDirectory(): string { return this.directory; }
   get runId(): string { return this.config.runId; }
   snapshot(): Snapshot { return snapshotSchema.parse(this.view); }
-  async shutdown(): Promise<void> { this.closing = true; while (this.busy) await setTimeout(25); }
+  async shutdown(): Promise<void> { this.closing = true; while (this.operation !== null) await setTimeout(25); }
 
   async execute(request: Action): Promise<Snapshot> {
     const action = actionSchema.parse(request);
     if (action.action === "pay" || action.action === "withdraw") amountValue(action.amount);
     if (this.closing) throw new RequestError(409, "This stand is shutting down; no new signed actions are accepted");
-    if (this.busy) throw new RequestError(409, "An AVM operation is already running; wait for its receipt");
+    if (this.operation !== null) throw new RequestError(409, "An AVM operation is already running; wait for its receipt");
     if (this.view.failure !== null) throw new RequestError(409, "Session halted after a stand failure; review saved receipts and start a fresh server");
     if (action.action === "create" && this.session !== null) throw new RequestError(409, "This console already owns a grant; start a fresh server for another isolated session");
     if (action.action !== "create" && this.session === null) throw new RequestError(409, "Create the local grant first");
-    this.busy = true;
+    this.operation = { operationId: randomUUID(), request: action };
     this.deadlineAtMs = performance.now() + this.config.execution.actionDeadlineMs;
     this.actionCommands = 0;
     try {
@@ -77,7 +78,7 @@ export class LocalStand {
       if (!(error instanceof Error)) throw new TypeError("Stand failed with a non-Error value", { cause: error });
       this.view = { ...this.view, failure: error.message, availableActions: [] };
       throw error;
-    } finally { this.busy = false; }
+    } finally { this.operation = null; }
   }
 
   private tick(): number {
@@ -85,16 +86,16 @@ export class LocalStand {
     return this.blockTime;
   }
 
-  private async command(command: string, args: string[]): Promise<CommandResult> {
-    if (this.journal === null) throw new Error("Native command has no private evidence journal");
+  private async command(step: NativeStep, args: string[]): Promise<CommandResult> {
+    if (this.journal === null || this.operation === null) throw new Error("Native command requires a private evidence journal and an active operation");
     if (++this.actionCommands > 16) throw new Error("Native action exceeded its 16-command evidence budget");
-    return runNativeCommand({ command, args, directory: this.directory, sequence: ++this.counter, deadlineAtMs: this.deadlineAtMs, writerLockFd: this.config.writerLockFd },
+    return runNativeCommand({ ...step, operation: this.operation, args, directory: this.directory, sequence: ++this.counter, deadlineAtMs: this.deadlineAtMs, writerLockFd: this.config.writerLockFd },
       this.config.paths, this.config.execution, this.journal);
   }
 
-  private async accepted(command: string, args: string[]): Promise<CommandResult> {
-    const result = await this.command(command, args);
-    if (result.code !== 0) throw new StandCommandError(command, result);
+  private async accepted(step: NativeStep, args: string[]): Promise<CommandResult> {
+    const result = await this.command(step, args);
+    if (result.code !== 0) throw new StandCommandError(step.command, result);
     z.object({ status: z.literal("ok") }).parse(JSON.parse(result.stdout));
     return result;
   }
@@ -107,11 +108,11 @@ export class LocalStand {
   private async deploy(artifacts: string, salt: string, args: string): Promise<string> {
     const time = this.timestamps();
     const argv = ["--wasm", path.join(artifacts, "contract.wasm"), "--acab", path.join(artifacts, "contract.acab"), "--descriptor", path.join(artifacts, "contract.descriptor"), "--salt-hex", salt, "--init-json", args, ...time];
-    const quote = await this.command("deploy", argv);
+    const quote = await this.command({ command: "deploy" }, argv);
     if (quote.code !== 2) throw new StandCommandError("deploy funding quote", quote);
     const funding = z.object({ error: z.literal("funding_required"), address: addressSchema }).parse(JSON.parse(quote.stdout));
-    await this.accepted("fund-user", ["--address", funding.address, "--shells", "10000000"]);
-    const deployed = await this.accepted("deploy", argv);
+    await this.accepted({ command: "fund-user" }, ["--address", funding.address, "--shells", "10000000"]);
+    const deployed = await this.accepted({ command: "deploy" }, argv);
     receiptSchema.parse(z.object({ receipt: receiptSchema }).parse(JSON.parse(deployed.stdout)).receipt);
     return funding.address;
   }
@@ -124,7 +125,7 @@ export class LocalStand {
     this.directory = await mkdtemp(path.join(this.config.paths.stateParent, "session-"));
     this.journal = new EvidenceJournal(this.directory, this.config.evidence);
     await this.journal.recordSession(this.config.runId, this.config.provenance);
-    const initialized = await this.accepted("init", ["--dapp-id", DAPP]);
+    const initialized = await this.accepted({ command: "init" }, ["--dapp-id", DAPP]);
     const identities = z.object({ identities: z.object({ user: hashSchema, package_owner: hashSchema }) }).parse(JSON.parse(initialized.stdout));
     const receiver = await this.deploy(this.config.paths.receiptArtifacts, "7265636569766572", "null");
     const expiresAt = Math.floor(Date.now() / 1000) + 3600;
@@ -139,8 +140,8 @@ export class LocalStand {
     return this.session;
   }
 
-  private async call(address: string, method: string, args: string, identity: string, amount: string | null): Promise<Call> {
-    const result = await this.accepted("call", ["--address", address, "--method", method, "--args-json", args, "--identity", identity, "--value-main", "0", "--extra-currencies", "", ...this.timestamps()]);
+  private async call(address: string, method: NativeCall["method"], args: string, identity: NativeCall["identity"], amount: string | null): Promise<Call> {
+    const result = await this.accepted({ command: "call", method, identity }, ["--address", address, "--method", method, "--args-json", args, "--identity", identity, "--value-main", "0", "--extra-currencies", "", ...this.timestamps()]);
     const call = decodeCall(result.stdout);
     const entry: Activity = { action: method, identity, statusCode: call.statusCode, amount, fee: call.receipt.charged_shells, messageId: call.receipt.message_id, time: this.blockTime, file: result.file };
     this.view = { ...this.view, activity: [...this.view.activity, entry] };
@@ -164,7 +165,7 @@ export class LocalStand {
     const session = this.current();
     if (action.action === "inspect") { await this.inspect(); return; }
     if (action.action === "fund") {
-      const call = await this.call(session.receiver, "stand.forward_deposit", JSON.stringify(session.vault), "user", "100");
+      const call = await this.call(session.receiver, "stand.forward_deposit", JSON.stringify(session.vault), "user", FUND_AMOUNT);
       verifyFunding(call, session.vault);
     } else if (action.action === "revoke") {
       await this.call(session.vault, "ackivault.revoke", "null", "package-owner", null);

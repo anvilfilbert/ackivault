@@ -1,0 +1,12 @@
+[package]
+name = "ackivault-wallet"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+avm-contract-sdk = { git = "https://github.com/gosh-sh/avm-sdk.git", rev = "da280e8cb8c6ddebbba7b74f8bd3910403a9a6fc" }

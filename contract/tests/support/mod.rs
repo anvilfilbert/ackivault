@@ -35,6 +35,12 @@ pub fn balance_bytes(balance_shells: u128) -> Vec<u8> {
     bytes
 }
 
+pub struct TestFunds {
+    pub balance_shells: u128,
+    pub value_main: u128,
+    pub incoming_shells: u128,
+}
+
 pub fn external_input(
     key: [u8; 32],
     nonce: u64,
@@ -42,10 +48,13 @@ pub fn external_input(
     body: &[u8],
     state: &[u8],
     block_time: u32,
-    balance_shells: u128,
-    value_main: u128,
-    incoming_shells: u128,
+    funds: TestFunds,
 ) -> Vec<u8> {
+    let TestFunds {
+        balance_shells,
+        value_main,
+        incoming_shells,
+    } = funds;
     let destination = address(8, 9);
     let mut message = vec![0_u8; 208];
     message[0] = 1;
@@ -94,7 +103,19 @@ pub fn external_input(
 }
 
 pub fn deployment_input(key: [u8; 32], body: &[u8], block_time: u32) -> Vec<u8> {
-    let mut input = external_input(key, 0, 0, body, &[], block_time, 0, 0, 0);
+    let mut input = external_input(
+        key,
+        0,
+        0,
+        body,
+        &[],
+        block_time,
+        TestFunds {
+            balance_shells: 0,
+            value_main: 0,
+            incoming_shells: 0,
+        },
+    );
     let message_offset = input.len() - 208 - body.len() - 64 - 4;
     input[message_offset + 1] = 3;
     input

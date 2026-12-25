@@ -168,3 +168,17 @@ fn state_encoder_rejects_spent_above_cap() {
 
     assert_eq!(encode_state(&state), Err(VaultError::InvalidStateEncoding));
 }
+
+#[test]
+fn owner_and_agent_must_be_distinct_at_creation_and_on_disk() {
+    assert_eq!(
+        initialize([2; 32], &valid_args(), 99),
+        Err(VaultError::InvalidAgentKey)
+    );
+    let mut state = initialize([1; 32], &valid_args(), 99).unwrap();
+    let mut bytes = encode_state(&state).unwrap();
+    bytes.copy_within(1..33, 33);
+    assert_eq!(decode_state(&bytes), Err(VaultError::InvalidStateEncoding));
+    state.agent_key = state.owner_key;
+    assert_eq!(encode_state(&state), Err(VaultError::InvalidStateEncoding));
+}

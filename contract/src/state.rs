@@ -1,3 +1,4 @@
+use crate::protocol::{valid_agent, AgentId, AGENT_BYTES, STATE_VERSION};
 use avm_contract_sdk::AccountAddress;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -10,7 +11,8 @@ pub struct Recipient {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct VaultState {
     pub owner_key: [u8; 32],
-    pub agent_key: [u8; 32],
+    /// V1 stores a signing key. V2 stores the full sending wallet address.
+    pub agent_key: AgentId,
     pub expires_at: u32,
     pub cap: u128,
     pub spent: u128,
@@ -65,8 +67,8 @@ impl VaultError {
 
 pub const RECIPIENT_BYTES: usize = 88;
 pub const MAX_RECIPIENTS: usize = 4;
-pub const STATE_BYTES: usize = 473;
-const RECIPIENTS_OFFSET: usize = 121;
+const RECIPIENTS_OFFSET: usize = 33 + AGENT_BYTES + 56;
+pub const STATE_BYTES: usize = RECIPIENTS_OFFSET + MAX_RECIPIENTS * RECIPIENT_BYTES;
 
 pub(crate) fn decode_recipient(bytes: &[u8]) -> Result<Recipient, VaultError> {
     if bytes.len() != RECIPIENT_BYTES {
@@ -103,7 +105,7 @@ pub(crate) fn decode_recipient(bytes: &[u8]) -> Result<Recipient, VaultError> {
 
 fn valid_state(state: &VaultState) -> Result<(), VaultError> {
     if state.owner_key == [0; 32]
-        || state.agent_key == [0; 32]
+        || !valid_agent(&state.agent_key, &state.owner_key)
         || state.expires_at == 0
         || state.cap == 0
         || state.spent > state.cap
@@ -131,44 +133,45 @@ pub fn decode_state(bytes: &[u8]) -> Result<VaultState, VaultError> {
     if bytes.len() != STATE_BYTES {
         return Err(VaultError::InvalidStateLength);
     }
-    if bytes[0] != 1 {
+    if bytes[0] != STATE_VERSION {
         return Err(VaultError::UnsupportedStateVersion);
     }
     let owner_key: [u8; 32] = bytes[1..33]
         .try_into()
         .map_err(|_| VaultError::InvalidStateEncoding)?;
-    let agent_key: [u8; 32] = bytes[33..65]
+    let agent_key: AgentId = bytes[33..33 + AGENT_BYTES]
         .try_into()
         .map_err(|_| VaultError::InvalidStateEncoding)?;
+    let fields = &bytes[33 + AGENT_BYTES..RECIPIENTS_OFFSET];
     let expires_at = u32::from_le_bytes(
-        bytes[65..69]
+        fields[0..4]
             .try_into()
             .map_err(|_| VaultError::InvalidStateEncoding)?,
     );
     let cap = u128::from_le_bytes(
-        bytes[69..85]
+        fields[4..20]
             .try_into()
             .map_err(|_| VaultError::InvalidStateEncoding)?,
     );
     let spent = u128::from_le_bytes(
-        bytes[85..101]
+        fields[20..36]
             .try_into()
             .map_err(|_| VaultError::InvalidStateEncoding)?,
     );
-    let revoked = decode_bool(bytes[101])?;
-    let owner_nonce_present = decode_bool(bytes[102])?;
+    let revoked = decode_bool(fields[36])?;
+    let owner_nonce_present = decode_bool(fields[37])?;
     let owner_nonce = u64::from_le_bytes(
-        bytes[103..111]
+        fields[38..46]
             .try_into()
             .map_err(|_| VaultError::InvalidStateEncoding)?,
     );
-    let agent_nonce_present = decode_bool(bytes[111])?;
+    let agent_nonce_present = decode_bool(fields[46])?;
     let agent_nonce = u64::from_le_bytes(
-        bytes[112..120]
+        fields[47..55]
             .try_into()
             .map_err(|_| VaultError::InvalidStateEncoding)?,
     );
-    let recipient_count = usize::from(bytes[120]);
+    let recipient_count = usize::from(fields[55]);
     if !(1..=MAX_RECIPIENTS).contains(&recipient_count) {
         return Err(VaultError::InvalidStateEncoding);
     }
@@ -211,7 +214,7 @@ fn decode_bool(value: u8) -> Result<bool, VaultError> {
 pub fn encode_state(state: &VaultState) -> Result<Vec<u8>, VaultError> {
     valid_state(state)?;
     let mut bytes = Vec::with_capacity(STATE_BYTES);
-    bytes.push(1);
+    bytes.push(STATE_VERSION);
     bytes.extend_from_slice(&state.owner_key);
     bytes.extend_from_slice(&state.agent_key);
     bytes.extend_from_slice(&state.expires_at.to_le_bytes());

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, mkdir, readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
+import { z } from "zod";
 import { LocalStand } from "../src/stand.js";
 import { decodeCall, decodeRecipient } from "../src/receipts.js";
 import { nativeRecipientSnapshot } from "./receipt-loss.js";
@@ -26,6 +27,22 @@ async function parentDirectory(): Promise<string> {
   return mkdtemp(path.join(parent, "hosted-fault-"));
 }
 
+async function verifyInterruptedPayment(directory: string, reason: "ACTION_TIMEOUT" | "OUTPUT_LIMIT"): Promise<void> {
+  const files = (await readdir(directory)).filter((name): boolean => name.endsWith("-call.intent.json")).sort();
+  const call = z.object({ operationId: z.uuid(), action: z.string(), amount: z.string().nullable(), role: z.string(), method: z.string() });
+  const intents = await Promise.all(files.map(async (file: string) => call.parse(JSON.parse(await readFile(path.join(directory, file), "utf8")))));
+  const funding = intents.filter((intent): boolean => intent.action === "fund");
+  assert.deepEqual(funding.map((intent) => intent.method), ["stand.forward_deposit", "ackivault.inspect"]);
+  assert.equal(funding[0]!.operationId, funding[1]!.operationId);
+  assert.equal(funding[0]!.amount, "100");
+  const payment = intents.at(-1)!;
+  assert.notEqual(payment.operationId, funding[0]!.operationId);
+  assert.deepEqual(payment, { operationId: payment.operationId, action: "pay", amount: "10", role: "agent", method: "ackivault.pay" });
+  const result = files.at(-1)!.replace(".intent.json", ".result.json");
+  z.object({ operationId: z.literal(payment.operationId), incompleteReason: z.literal(reason) })
+    .parse(JSON.parse(await readFile(path.join(directory, result), "utf8")));
+}
+
 test("native_timeout_preserves_partial_evidence_and_blocks_retry", async (): Promise<void> => {
   const sdk = required("ACKIVAULT_SDK_ROOT");
   const faults = await parentDirectory();
@@ -42,7 +59,7 @@ test("native_timeout_preserves_partial_evidence_and_blocks_retry", async (): Pro
   assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
   const recipient = decodeCall(await nativeRecipientSnapshot(sdk, state, created.vault!.recipients[0]!.address, Math.floor(Date.now() / 1000) + 100));
   assert.deepEqual(decodeRecipient(recipient.raw_state), { received: "10", count: "1" });
-  assert.ok((await readdir(stand.evidenceDirectory)).some((name): boolean => name.endsWith(".result.json")));
+  await verifyInterruptedPayment(stand.evidenceDirectory, "ACTION_TIMEOUT");
 });
 
 test("evidence_failure_after_execution_cannot_report_success", async (): Promise<void> => {
@@ -68,8 +85,7 @@ test("output_overflow_halts_without_retry", async (): Promise<void> => {
   await stand.execute({ action: "create" }); await stand.execute({ action: "fund" });
   await assert.rejects(stand.execute({ action: "pay", amount: "10" }));
   assert.deepEqual(stand.snapshot().availableActions, []);
-  const results = (await readdir(stand.evidenceDirectory)).filter((name): boolean => name.endsWith(".result.json"));
-  assert.ok(results.length > 0, "termination metadata must survive bounded-output failure");
+  await verifyInterruptedPayment(stand.evidenceDirectory, "OUTPUT_LIMIT");
 });
 
 test("capacity_gate_refuses_before_native_work", async (): Promise<void> => {

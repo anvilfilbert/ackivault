@@ -1,6 +1,22 @@
 # Reviewer verification guide
 
-AckiVault demonstrates a bounded SHELL allowance for a separate agent key. The owner fixes the recipient contracts, expiry and cumulative cap, then can permanently revoke the grant and recover funds. The cap includes the payment and fixed outbound reserve; other protocol fees are not part of that allowance.
+The Phase 1 console demonstrates a bounded SHELL allowance for a separate agent key. The owner fixes the recipient contracts, expiry and cumulative cap, then can permanently revoke the grant and recover funds. The cap includes the payment and fixed outbound reserve; other protocol fees are not part of that allowance.
+
+## Wallet experiment
+
+The [SDK 0.7.7 owner rule](https://github.com/gosh-sh/avm-sdk/blob/da280e8cb8c6ddebbba7b74f8bd3910403a9a6fc/docs/owner-key-and-external-calls.md) restricts direct external calls. The [wallet guest](../avm07/src/protocol.rs) installs the deployment envelope’s owner ID at state offset 1. This can differ from the signer who deploys the code. Only the owner calls inspect, revoke and withdraw externally. The agent signs for its own wallet, which forwards a value-free internal payment request. The vault checks both source address components. Whoever controls that wallet can use the remaining grant, including after wallet key rotation. Use separate controllers and verify the wallet code before granting access. The vault cannot establish who controls a wallet from its address.
+
+Use fresh test state. The V2 state has 505 bytes. The 437-byte constructor replaces the V1 agent key with the 64-byte wallet address (DApp ID followed by account ID). The 25-byte payment body contains an increasing u64 nonce, a u8 recipient index and a u128 amount. Integers are little-endian. The grant rules and owner recovery format are shared. V1 state, receipts and the web console cannot be used for this target.
+
+Run the guest checks from the repository root with Rustup:
+
+```sh
+(cd avm07 && cargo fmt --check && cargo test --locked && cargo clippy --locked --all-targets -- -D warnings)
+```
+
+The guest fixtures exercise decoded message metadata. Host admission and delivery require the separate [Linux workflow](../.github/workflows/avm07.yml). It pins the SDK source, archive and Rust 1.99.1 guest compiler, builds the upstream example wallet, and runs [the wallet journey](../scripts/stand-wallet.sh) on a new stand. The journey checks a foreign external call, a 10-unit payment with a 1,000-unit reserve against a 3,000-unit cap, replay and cap rejection, revocation, 7-unit recovery and journal replay. The guest tests check specific rejection codes. The native journey checks the vault state and the [recipient fixture](../avm07/receipt/src/lib.rs) for 10 units in one delivery and 17 units in two deliveries after recovery. It counts only the attached currency because [reserve credits and rent](https://github.com/gosh-sh/avm-sdk/blob/da280e8cb8c6ddebbba7b74f8bd3910403a9a6fc/docs/fuel-and-fees.md) can change the account balance separately. Check the workflow result for the exact revision under review.
+
+The builder uses [test-only memory settings](https://github.com/gosh-sh/avm-sdk/blob/da280e8cb8c6ddebbba7b74f8bd3910403a9a6fc/docs/contract-memory.md). No deployment memory measurements or network qualification are claimed. Never publish these test artifacts to a network.
 
 ## Reproduce the evidence
 
@@ -89,7 +105,7 @@ The HTTP-driven native console journey independently invokes stand inspection an
 
 The authenticated private-console implementation at `544bbea176a14c7316e4e555829c78df016ca73b` passed the PR's [native qualification](https://github.com/anvilfilbert/ackivault/actions/runs/38733796937) and [guest fuzz qualification](https://github.com/anvilfilbert/ackivault/actions/runs/38733796930). Use each later candidate's own workflow results rather than assuming these runs qualify changed code.
 
-The native gate includes 35 Rust tests, reproducible contract builds, the stand journey/replay and 36 console checks: 13 receipt/evidence/HTTP, four local-native, five HTTPS/authentication, six hosted-native and eight Chromium cases. It also checks clean-source package integrity and real non-root systemd lifecycle behaviour: single-writer exclusion through child lifetime, owned-child cleanup without killing an unrelated sentinel, fresh restart with retained archive hashes, backup restoration into a separate directory and retained-package reactivation.
+The Phase 1 workflow runs Rust tests, compares reproducible builds, replays the stand journey and checks receipts, HTTP, HTTPS authentication, native execution and Chromium behavior. It also checks clean-source package integrity and real non-root systemd lifecycle behaviour: single-writer exclusion through child lifetime, owned-child cleanup without killing an unrelated sentinel, fresh restart with retained archive hashes, backup restoration into a separate directory and retained-package reactivation.
 
 A fresh-context independent code review identified four important issues in failed-intent reconciliation, pre-admission browser recovery, native-child lock inheritance and package contamination. Each was reproduced and fixed with integration tests before the successful candidate above. The fixed candidate was not independently re-approved by that reviewer; this is not an external security audit.
 

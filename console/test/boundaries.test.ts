@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
@@ -66,6 +67,7 @@ test("unsafe HTTP requests are rejected before starting a real local connector",
   const port = await listen(server, 0);
   const origin = `http://127.0.0.1:${port}`;
   const headers = { origin, "content-type": "application/json" };
+  const token = { runId: stand.runId, revision: 0, requestId: randomUUID() };
   const cases: { name: string; headers: Record<string, string>; body: string; status: number }[] = [
     { name: "foreign origin", headers: { ...headers, origin: "https://untrusted.invalid" }, body: '{"action":"create"}', status: 403 },
     { name: "missing origin", headers: { "content-type": "application/json" }, body: '{"action":"create"}', status: 403 },
@@ -73,11 +75,14 @@ test("unsafe HTTP requests are rejected before starting a real local connector",
     { name: "non-JSON type", headers: { ...headers, "content-type": "text/plain" }, body: '{"action":"create"}', status: 415 },
     { name: "malformed JSON", headers, body: "{", status: 400 },
     { name: "oversized body", headers, body: "x".repeat(4097), status: 413 },
-    { name: "negative amount", headers, body: '{"action":"pay","amount":"-1"}', status: 400 },
-    { name: "zero amount", headers, body: '{"action":"pay","amount":"0"}', status: 400 },
-    { name: "u128 overflow", headers, body: JSON.stringify({ action: "pay", amount: (1n << 128n).toString() }), status: 400 },
-    { name: "destination injection", headers, body: '{"action":"pay","amount":"1","destination":"other"}', status: 400 },
-    { name: "unknown action", headers, body: '{"action":"exec"}', status: 400 },
+    { name: "missing session", headers, body: '{"action":"fund"}', status: 400 },
+    { name: "stale run", headers, body: JSON.stringify({ ...token, runId: randomUUID(), action: { action: "create" } }), status: 409 },
+    { name: "stale revision", headers, body: JSON.stringify({ ...token, revision: 1, action: { action: "create" } }), status: 409 },
+    { name: "negative amount", headers, body: JSON.stringify({ ...token, action: { action: "pay", amount: "-1" } }), status: 400 },
+    { name: "zero amount", headers, body: JSON.stringify({ ...token, action: { action: "pay", amount: "0" } }), status: 400 },
+    { name: "u128 overflow", headers, body: JSON.stringify({ ...token, action: { action: "pay", amount: (1n << 128n).toString() } }), status: 400 },
+    { name: "destination injection", headers, body: JSON.stringify({ ...token, action: { action: "pay", amount: "1", destination: "other" } }), status: 400 },
+    { name: "unknown action", headers, body: JSON.stringify({ ...token, action: { action: "exec" } }), status: 400 },
   ];
   try {
     for (const entry of cases) {
@@ -87,7 +92,7 @@ test("unsafe HTTP requests are rejected before starting a real local connector",
     }
     assert.equal(await hostStatus(`${origin}/api/snapshot`, "untrusted.invalid"), 403);
     const response = await fetch(`${origin}/api/snapshot`);
-    await response.text();
+    assert.deepEqual(await response.json(), { ...stand.snapshot(), runId: stand.runId, revision: 0, busy: false, lastRequestId: null });
     assert.equal(response.status, 200);
     assert.match(response.headers.get("content-security-policy") ?? "", /frame-ancestors 'none'/);
     assert.equal(response.headers.get("access-control-allow-origin"), null);
