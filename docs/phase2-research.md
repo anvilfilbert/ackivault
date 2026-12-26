@@ -10,6 +10,14 @@ The [inference key guide](https://docs.ackinacki.com/markets.dex.do/documentatio
 
 If work resumes, first test a selected-model key on the buyer’s device using already purchased capacity. Check what the key can authorize, how quickly revocation works and whether the buyer can reconcile a dropped stream. Keep purchasing and signing outside that experiment. A single IDE address may already meet the buyer’s needs.
 
+## What changes with DEX.DO 2.0
+
+The [December 25 bulletin](https://github.com/gosh-sh/docs.ackinacki.com/blob/1b22e20d29d6a81a319b10934cfc2baf984b5e03/acki-nacki-news.md) ends support for the v1 CLI. It describes v2 on Shellnet and a future Mainnet launch with AVM. The dashboard key above and the [v2 local chat adapter](https://github.com/gosh-sh/dex-do-2.0/blob/57ce4209fc8c35c77f05692fdd5bf71f6dd50f73/clients/README.md) have different spending powers.
+
+The adapter ignores the IDE’s API key. Its buyer software uses a funded wallet, can switch sellers and automatically tops up deals up to the wallet balance. Keep it on the buyer’s machine. Exposing that local port as a shared service would give callers access to the buyer’s spending power.
+
+The [buyer SDK](https://github.com/gosh-sh/dex-do-2.0/blob/57ce4209fc8c35c77f05692fdd5bf71f6dd50f73/crates/tee-buyer/README.md) offers a narrower experiment. Choosing a specific offer and funding it manually disables automatic seller changes and top-ups for that deal. Network fees remain separate. This leaves the wallet key with its full authority. [Seller hardware attestation](https://github.com/gosh-sh/dex-do-2.0/blob/57ce4209fc8c35c77f05692fdd5bf71f6dd50f73/specs/TEE_Miner_Specification.md) checks the miner image and keys. It cannot enforce an AckiVault allowance on the buyer’s wallet.
+
 ## What a future version would need
 
 The concept is one API address for an IDE or agent, routing each request to a
